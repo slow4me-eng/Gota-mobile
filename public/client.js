@@ -92,22 +92,23 @@ joy.addEventListener("pointercancel",e=>{if(e.pointerId===joystickPointer)resetJ
 joy.addEventListener("lostpointercapture",resetJoy);
 
 function act(type,all=false){send(type,{x:aim.x,y:aim.y,all})}
-function bindTapButton(id,callback){
+function bindTapButton(id,callback,repeatMs=0){
   const el=document.getElementById(id);
-  let pointer=null;
+  let pointer=null,repeatTimer=null;
   el.addEventListener("pointerdown",e=>{
     if(pointer!==null)return;
     e.preventDefault();pointer=e.pointerId;el.classList.add("pressed");
     try{el.setPointerCapture(e.pointerId)}catch{}
     callback();
+    if(repeatMs>0) repeatTimer=setInterval(callback,repeatMs);
   });
-  const release=e=>{if(pointer===e.pointerId){pointer=null;el.classList.remove("pressed")}};
+  const release=e=>{if(pointer===e.pointerId){pointer=null;if(repeatTimer!==null){clearInterval(repeatTimer);repeatTimer=null}el.classList.remove("pressed")}};
   el.addEventListener("pointerup",release);
   el.addEventListener("pointercancel",release);
   el.addEventListener("lostpointercapture",()=>{pointer=null;el.classList.remove("pressed")});
   el.addEventListener("contextmenu",e=>e.preventDefault());
 }
-bindTapButton("split",()=>act("split",false));
+bindTapButton("split",()=>act("split",false),85);
 bindTapButton("maxsplit",()=>act("split",true));
 bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
 bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
