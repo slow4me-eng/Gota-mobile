@@ -1,0 +1,153 @@
+const express = require("express");
+const http = require("http");
+const WebSocket = require("ws");
+const crypto = require("crypto");
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+const PORT = process.env.PORT || 3000;
+const WORLD = { width: 9000, height: 9000 };
+const TICK_RATE = 30;
+const players = new Map();
+const food = [];
+const MAX_CELLS = 256;
+const FOOD_COUNT = 900;
+
+app.use(express.static("public"));
+app.get("/health", (_req, res) => res.json({ ok: true, players: players.size }));
+
+function rand(min, max) { return Math.random() * (max - min) + min; }
+function makeFood() {
+  return { id: crypto.randomUUID(), x: rand(30, WORLD.width - 30), y: rand(30, WORLD.height - 30), r: rand(4, 7), color: `hsl(${Math.floor(rand(0, 360))} 85% 65%)` };
+}
+while (food.length < FOOD_COUNT) food.push(makeFood());
+
+function spawnCell(x, y, mass = 100) {
+  return { x, y, mass, vx: 0, vy: 0, targetX: x, targetY: y, born: Date.now() };
+}
+function spawnPlayer(ws, name) {
+  const id = crypto.randomUUID();
+  const x = rand(1000, WORLD.width - 1000), y = rand(1000, WORLD.height - 1000);
+  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y)], score: 0, lastSplit: 0, lastFeed: 0 };
+  players.set(id, player);
+  return player;
+}
+function radius(mass) { return Math.sqrt(mass) * 4.1; }
+function send(ws, data) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); }
+function totalMass(p) { return p.cells.reduce((s, c) => s + c.mass, 0); }
+
+function split(p, x, y, all = false) {
+  const now = Date.now();
+  if (now - p.lastSplit < 180) return;
+  p.lastSplit = now;
+  const dirX = x || 1, dirY = y || 0;
+  const len = Math.hypot(dirX, dirY) || 1;
+  const nx = dirX / len, ny = dirY / len;
+  let candidates = p.cells.filter(c => c.mass >= 36);
+  if (!all) candidates = candidates.slice(0, 1);
+  const room = MAX_CELLS - p.cells.length;
+  candidates = candidates.slice(0, room);
+  for (const c of candidates) {
+    const half = c.mass / 2;
+    c.mass = half;
+    p.cells.push({ ...spawnCell(c.x + nx * radius(half) * 1.5, c.y + ny * radius(half) * 1.5, half), vx: nx * 19, vy: ny * 19 });
+  }
+}
+function feed(p, x, y) {
+  const now = Date.now();
+  if (now - p.lastFeed < 95) return;
+  p.lastFeed = now;
+  const len = Math.hypot(x, y) || 1, nx = x / len, ny = y / len;
+  for (const c of p.cells) {
+    if (c.mass < 24) continue;
+    c.mass -= 12;
+    const r = radius(c.mass);
+    food.push({ id: crypto.randomUUID(), x: c.x + nx * (r + 12), y: c.y + ny * (r + 12), r: 7, color: p.color, vx: nx * 10, vy: ny * 10, ejected: true });
+  }
+}
+
+wss.on("connection", ws => {
+  let player = null;
+  ws.on("message", raw => {
+    let msg;
+    try { msg = JSON.parse(raw.toString()); } catch { return; }
+    if (msg.type === "join" && !player) {
+      player = spawnPlayer(ws, msg.name);
+      send(ws, { type: "welcome", id: player.id, world: WORLD, maxCells: MAX_CELLS });
+      return;
+    }
+    if (!player) return;
+    if (msg.type === "move") {
+      const c = player.cells[0];
+      if (c) { c.targetX = Math.max(0, Math.min(WORLD.width, Number(msg.x) || c.x)); c.targetY = Math.max(0, Math.min(WORLD.height, Number(msg.y) || c.y)); }
+    } else if (msg.type === "split") split(player, Number(msg.x) || 1, Number(msg.y) || 0, !!msg.all);
+    else if (msg.type === "feed") feed(player, Number(msg.x) || 1, Number(msg.y) || 0);
+  });
+  ws.on("close", () => { if (player) players.delete(player.id); });
+});
+
+function update() {
+  const now = Date.now();
+  for (const p of players.values()) {
+    for (const c of p.cells) {
+      const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
+      const speed = Math.max(2.2, 8.5 / Math.pow(c.mass / 100, 0.13));
+      c.vx += (dx / d * speed - c.vx) * 0.12;
+      c.vy += (dy / d * speed - c.vy) * 0.12;
+      c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx));
+      c.y = Math.max(radius(c.mass), Math.min(WORLD.height - radius(c.mass), c.y + c.vy));
+      c.vx *= 0.88; c.vy *= 0.88;
+    }
+    // Same-player cells gently separate, then merge after the classic re-merge delay.
+    for (let i = 0; i < p.cells.length; i++) for (let j = i + 1; j < p.cells.length; j++) {
+      const a = p.cells[i], b = p.cells[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+      const overlap = radius(a.mass) + radius(b.mass) - d;
+      if (overlap > 0 && now - Math.max(a.born, b.born) > 9000) {
+        const mass = a.mass + b.mass;
+        a.x = (a.x * a.mass + b.x * b.mass) / mass;
+        a.y = (a.y * a.mass + b.y * b.mass) / mass;
+        a.mass = mass; p.cells.splice(j, 1); j--;
+      } else if (overlap > 0) {
+        const push = overlap * 0.08;
+        a.x -= dx / d * push; a.y -= dy / d * push;
+        b.x += dx / d * push; b.y += dy / d * push;
+      }
+    }
+  }
+
+  for (const p of players.values()) {
+    for (const c of p.cells) {
+      for (let i = food.length - 1; i >= 0; i--) {
+        const f = food[i];
+        if (Math.hypot(c.x - f.x, c.y - f.y) < radius(c.mass) + f.r) {
+          c.mass += f.ejected ? 12 : 1.5;
+          food.splice(i, 1); food.push(makeFood());
+        }
+      }
+    }
+  }
+  // Cell eating: a cell must be meaningfully larger and overlap the victim.
+  const list = [...players.values()];
+  for (let ai = 0; ai < list.length; ai++) for (let bi = 0; bi < list.length; bi++) {
+    if (ai === bi) continue;
+    const hunter = list[ai], victim = list[bi];
+    for (const a of hunter.cells) {
+      for (let j = victim.cells.length - 1; j >= 0; j--) {
+        const b = victim.cells[j];
+        if (a.mass > b.mass * 1.18 && Math.hypot(a.x - b.x, a.y - b.y) < radius(a.mass) - radius(b.mass) * 0.25) {
+          a.mass += b.mass * 0.9;
+          victim.cells.splice(j, 1);
+          if (!victim.cells.length) victim.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 100));
+        }
+      }
+    }
+  }
+  for (const p of players.values()) {
+    const c = p.cells[0] || { x: WORLD.width/2, y: WORLD.height/2 };
+    send(p.ws, { type: "state", self: p.id, players: [...players.values()].map(q => ({ id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)), cells:q.cells.map(c=>({x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)})) })), food });
+  }
+}
+setInterval(update, 1000 / TICK_RATE);
+
+server.listen(PORT, () => console.log(`Gota Mobile server listening on ${PORT}`));
