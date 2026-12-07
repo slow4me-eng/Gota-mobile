@@ -13,6 +13,7 @@ let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
 const SNAPSHOT_MS = 1000 / 20;
 let lastFrameAt = 0;
+let cameraInitialized = false;
 
 function resize(){
   viewWidth = window.innerWidth;
@@ -43,6 +44,11 @@ function connect(name){
       currentPlayers=m.players;
       players=currentPlayers;
       snapshotAt=performance.now();
+      const firstSelf=m.players.find(p=>p.id===selfId);
+      if(firstSelf && firstSelf.cells && firstSelf.cells[0] && !cameraInitialized){
+        camera.x=firstSelf.cells[0].x; camera.y=firstSelf.cells[0].y;
+        cameraInitialized=true;
+      }
       food=m.food;
       viruses=m.viruses||[];
       const me=currentPlayers.find(p=>p.id===selfId);
@@ -103,16 +109,28 @@ bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
 bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
 bindTapButton("fullscreen",async()=>{
   const root=document.documentElement;
+  const hint=document.getElementById("hint");
   try{
-    if(document.fullscreenElement){await document.exitFullscreen();return;}
+    if(document.fullscreenElement || document.webkitFullscreenElement){
+      if(document.exitFullscreen) await document.exitFullscreen();
+      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+      return;
+    }
     if(root.requestFullscreen){await root.requestFullscreen();return;}
     if(root.webkitRequestFullscreen){root.webkitRequestFullscreen();return;}
   }catch(err){console.warn("Fullscreen request was not available:",err);}
-  if(!window.matchMedia("(display-mode: standalone)").matches && !window.navigator.standalone){
-    alert("For true full-screen on iPhone: tap Share in Safari, then Add to Home Screen. Open the game from its new Home Screen icon.");
+  // iOS Safari does not allow arbitrary webpages to enter fullscreen.
+  // Show persistent, actionable guidance instead of a possibly suppressed alert.
+  if(!window.navigator.standalone && !window.matchMedia("(display-mode: standalone)").matches){
+    hint.textContent="iPhone: Share → Add to Home Screen → open Gota Mobile from its icon for full screen.";
+    hint.classList.add("hint-visible");
+  } else {
+    hint.textContent="Fullscreen is not supported by this browser. Try landscape orientation.";
+    hint.classList.add("hint-visible");
   }
 });
 document.addEventListener("fullscreenchange",resize);
+document.addEventListener("webkitfullscreenchange",resize);
 
 
 const feedBtn=document.getElementById("feed");
