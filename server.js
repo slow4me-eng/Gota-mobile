@@ -63,7 +63,7 @@ function spawnAgnozia(owner) {
     color: "#b58cff", isBot: true, ownerId: owner.id,
     cells: [spawnCell(owner.cells[0].x + Math.cos(angle) * 180, owner.cells[0].y + Math.sin(angle) * 180, 20000)],
     score: 20000, lastSplit: 0, lastFeed: 0, lastMove: 0,
-    brainAt: 0, mode: "follow", transferCooldown: 0
+    brainAt: 0, mode: "follow", transferCooldown: 0, lastBotSplit: 0
   };
   players.set(bot.id, bot);
   return bot;
@@ -190,6 +190,23 @@ function runAgnoziaBrain(bot, now) {
   const returnCell = bot.cells.find(c => c.returnToOwner);
   const pending = bot.cells.find(c => c.pendingReturn);
 
+  // In active splitrun, Agnozia actively splits toward the owner's main group.
+  // This creates a clearly designated return piece rather than waiting passively.
+  if (now - bot.lastBotSplit > 700 && bot.cells.length < 8 &&
+      botCell.mass >= 240 && largestOwner.mass > botCell.mass * 0.62) {
+    const dx = largestOwner.x - botCell.x, dy = largestOwner.y - botCell.y;
+    const len = Math.hypot(dx,dy) || 1, half = botCell.mass / 2;
+    botCell.mass = half;
+    const child = spawnCell(botCell.x + dx/len * radius(half) * 1.5,
+      botCell.y + dy/len * radius(half) * 1.5, half);
+    child.launchVx = dx/len * PHYSICS.splitLaunchSpeed;
+    child.launchVy = dy/len * PHYSICS.splitLaunchSpeed;
+    child.targetX = largestOwner.x; child.targetY = largestOwner.y;
+    child.returnToOwner = true;
+    bot.cells.push(child);
+    bot.lastBotSplit = now;
+  }
+
   // Return a controlled half-split only when the owner's largest cell can eat it.
   if (pending && now > bot.transferCooldown) {
     const childMass = pending.mass / 2;
@@ -219,12 +236,10 @@ function runAgnoziaBrain(bot, now) {
     bot.mode = "return";
   } else if (smallestOwner && now > bot.transferCooldown) {
     // Stay close to the user's smallest split piece, approaching from its movement side.
-    const vx = smallestOwner.vx + smallestOwner.launchVx;
-    const vy = smallestOwner.vy + smallestOwner.launchVy;
-    const len = Math.hypot(vx,vy) || 1;
-    const offset = radius(smallestOwner.mass) + radius(botCell.mass) * 0.58;
-    botCell.targetX = Math.max(0, Math.min(WORLD.width, smallestOwner.x - vx/len * offset));
-    botCell.targetY = Math.max(0, Math.min(WORLD.height, smallestOwner.y - vy/len * offset));
+    const dx = smallestOwner.x - botCell.x, dy = smallestOwner.y - botCell.y;
+    const len = Math.hypot(dx,dy) || 1;
+    botCell.targetX = Math.max(0, Math.min(WORLD.width, smallestOwner.x - dx/len * (radius(smallestOwner.mass)*0.45)));
+    botCell.targetY = Math.max(0, Math.min(WORLD.height, smallestOwner.y - dy/len * (radius(smallestOwner.mass)*0.45)));
     bot.mode = "setup";
   } else {
     // Formation follow: keep Agnozia near the owner's main mass without stacking.
