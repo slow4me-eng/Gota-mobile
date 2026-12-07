@@ -12,8 +12,8 @@ let feedTimer = null, feedPointer = null;
 let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
 const snapshotBuffer = [];
-const SNAPSHOT_MS = 1000 / 30;
-const RENDER_DELAY_MS = 55;
+const SNAPSHOT_MS = 1000 / 60;
+const RENDER_DELAY_MS = 35;
 let lastFrameAt = 0;
 let cameraInitialized = false;
 
@@ -175,7 +175,7 @@ function draw(){
     else {camera.x+=(centerX-camera.x)*smooth;camera.y+=(centerY-camera.y)*smooth;}
     camera.scale+=(desired-camera.scale)*(1-Math.pow(.0005,dt/1000));
   }
-  if(joystickActive&&now-lastMoveSend>33){
+  if(joystickActive&&now-lastMoveSend>16){
     const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
     if(cell)send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
     lastMoveSend=now;
