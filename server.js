@@ -283,14 +283,14 @@ wss.on("connection", ws => {
       send(ws, JSON.stringify({ type: "splitrun", enabled: controlled.splitrunEnabled }));
     } else if (msg.type === "move") {
       const now = Date.now();
-      if (now - controlled.lastMove < 30) return;
-      controlled.lastMove = now;
       if (msg.stop) {
         controlled.moving = false;
         controlled.regrouping = true;
         for (const c of controlled.cells) { c.launchVx = 0; c.launchVy = 0; }
         return;
       }
+      if (now - controlled.lastMove < 30) return;
+      controlled.lastMove = now;
       const dx = Number(msg.dx), dy = Number(msg.dy);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
       controlled.moving = Math.hypot(dx,dy) > 0.05;
