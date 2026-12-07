@@ -450,9 +450,7 @@ function update() {
               dead.add(botCell);
               botCell.returnToOwner = false;
             } else if (overlap > 0 && !botCell.returnToOwner &&
-                humanCell.mass <= humanLargest.mass * 1.05 &&
-                botCell.mass > humanCell.mass * 1.18 &&
-                distanceSq < (ar - br * 0.25) ** 2) {
+                botCell.mass > humanCell.mass * 1.18) {
               botCell.mass += humanCell.mass * 0.9;
               botCell.pendingReturn = true;
               dead.add(humanCell);
