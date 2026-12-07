@@ -457,15 +457,20 @@ function update() {
     cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
+  // Every client receives the same shared arena snapshot. Serialize it once
+  // per tick instead of repeating the full JSON traversal for every player.
+  const statePacket = JSON.stringify({
+    type:"state",
+    players:playerSnapshot,
+    food:[],
+    viruses:virusSnapshot
+  });
+  const sentSockets = new Set();
   for (const p of list) {
     if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
-    if (p.isTwin) continue;
-    const cameraCells = p.cells.length ? p.cells : [{ x: WORLD.width/2, y: WORLD.height/2 }];
-    const visibleFood = [];
-    // Send the full small virus set so camera zoom/viewport changes never hide
-    // viruses because of a stale server-side visibility radius.
-    const visibleViruses=virusSnapshot;
-    send(p.ws, JSON.stringify({ type:"state", self:p.id, players:playerSnapshot, food:visibleFood, viruses:visibleViruses }));
+    if (p.isTwin || sentSockets.has(p.ws)) continue;
+    sentSockets.add(p.ws);
+    send(p.ws, statePacket);
   }
   const tickMs = Number(process.hrtime.bigint() - tickStarted) / 1e6;
   tickMetricCount++; tickMetricTotal += tickMs; tickMetricMax = Math.max(tickMetricMax, tickMs);
