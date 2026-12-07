@@ -43,3 +43,5 @@ canvas{position:absolute;inset:0;display:block;width:100%;height:100%;background
 #zoomButtons button:active,#zoomButtons button.pressed{transform:scale(.92);filter:brightness(1.4)}
 @media(orientation:landscape){#zoomButtons{right:calc(var(--safe-right) + 52px);bottom:calc(var(--safe-bottom) + 14px + clamp(100px,20vh,142px) + 12px)}}
 @media(max-height:430px) and (orientation:landscape){#zoomButtons{right:calc(var(--safe-right) + 38px);bottom:calc(var(--safe-bottom) + 8px + 94px + 8px)}#zoomButtons button{width:32px;height:32px;font-size:21px}}
+
+#hint.hint-visible{left:50%;bottom:calc(var(--safe-bottom) + 10px);width:min(92vw,520px);white-space:normal;text-align:center;padding:11px 14px;border:1px solid #ffffff35;border-radius:12px;background:#07101eeF;color:#fff;font-size:12px;line-height:1.45;z-index:10;}
