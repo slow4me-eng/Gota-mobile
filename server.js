@@ -39,19 +39,32 @@ function totalMass(p) { return p.cells.reduce((s, c) => s + c.mass, 0); }
 
 function split(p, x, y, all = false) {
   const now = Date.now();
-  if (now - p.lastSplit < 180) return;
+  if (now - p.lastSplit < 180 || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
-  const dirX = x || 1, dirY = y || 0;
-  const len = Math.hypot(dirX, dirY) || 1;
-  const nx = dirX / len, ny = dirY / len;
-  let candidates = p.cells.filter(c => c.mass >= 36);
-  if (!all) candidates = candidates.slice(0, 1);
-  const room = MAX_CELLS - p.cells.length;
-  candidates = candidates.slice(0, room);
-  for (const c of candidates) {
+  const len = Math.hypot(x, y) || 1;
+  const nx = (x || 1) / len, ny = (y || 0) / len;
+  const splitOne = c => {
     const half = c.mass / 2;
     c.mass = half;
-    p.cells.push({ ...spawnCell(c.x + nx * radius(half) * 1.5, c.y + ny * radius(half) * 1.5, half), vx: nx * 19, vy: ny * 19 });
+    p.cells.push({
+      ...spawnCell(c.x + nx * radius(half) * 1.55, c.y + ny * radius(half) * 1.55, half),
+      vx: nx * 21, vy: ny * 21
+    });
+  };
+  if (!all) {
+    const c = p.cells.filter(cell => cell.mass >= 36).sort((a, b) => b.mass - a.mass)[0];
+    if (c) splitOne(c);
+    return;
+  }
+  // Max split works in waves, repeatedly splitting the largest eligible cells
+  // until the 256-cell cap or the minimum split mass is reached.
+  while (p.cells.length < MAX_CELLS) {
+    const candidates = p.cells.filter(c => c.mass >= 36).sort((a, b) => b.mass - a.mass);
+    if (!candidates.length) break;
+    const room = MAX_CELLS - p.cells.length;
+    for (const c of candidates.slice(0, room)) {
+      if (c.mass >= 36 && p.cells.length < MAX_CELLS) splitOne(c);
+    }
   }
 }
 function feed(p, x, y) {
@@ -118,6 +131,13 @@ function update() {
     }
   }
 
+  // Ejected mass travels forward and gradually loses momentum.
+  for (const f of food) {
+    if (f.ejected) {
+      f.x += f.vx || 0; f.y += f.vy || 0;
+      f.vx = (f.vx || 0) * 0.94; f.vy = (f.vy || 0) * 0.94;
+    }
+  }
   for (const p of players.values()) {
     for (const c of p.cells) {
       for (let i = food.length - 1; i >= 0; i--) {
