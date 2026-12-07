@@ -104,8 +104,7 @@ function draw(){
   const me=renderPlayers.find(p=>p.id===selfId);
   if(me&&me.cells.length){
     // Include Agnozia in the camera bounds so the teammate stays in view.
-    const ally=renderPlayers.find(p=>p.isBot&&p.ownerId===selfId);
-    const cameraCells=ally&&ally.cells.length?[...me.cells,...ally.cells]:me.cells;
+    const cameraCells=me.cells;
     // Center on the formation bounds so split children remain visible.
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const c of cameraCells){minX=Math.min(minX,c.x-c.r);minY=Math.min(minY,c.y-c.r);maxX=Math.max(maxX,c.x+c.r);maxY=Math.max(maxY,c.y+c.r);}
@@ -113,10 +112,10 @@ function draw(){
     const spanX=Math.max(1,maxX-minX),spanY=Math.max(1,maxY-minY);
     const fit=Math.min(viewWidth/(spanX+260),viewHeight/(spanY+300));
     const massZoom=1.05/Math.pow(Math.max(1,me.score)/100,.12);
-    const desired=Math.max(.18,Math.min(1.2,massZoom,fit))*zoomFactor;
+    const desired=Math.max(.035,Math.min(1.2,massZoom,fit))*zoomFactor;
     const smooth=1-Math.pow(.0005,dt/1000);
-    camera.x+=(centerX-camera.x)*smooth;
-    camera.y+=(centerY-camera.y)*smooth;
+    if(!cameraInitialized){camera.x=centerX;camera.y=centerY;camera.scale=desired;cameraInitialized=true;}
+    else {camera.x+=(centerX-camera.x)*smooth;camera.y+=(centerY-camera.y)*smooth;}
     camera.scale+=(desired-camera.scale)*(1-Math.pow(.0005,dt/1000));
   }
   if(joystickActive&&now-lastMoveSend>33){
@@ -171,9 +170,11 @@ function draw(){
     ctx.beginPath();ctx.arc(q.x-r*.18,q.y-r*.2,r*.18,0,Math.PI*2);ctx.fillStyle="#e1ffd5";ctx.fill();
     ctx.shadowBlur=0;
   }
-  const mw=72,mh=72,mx=w-mw-12,my=52;
-  ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
-  for(const p of renderPlayers){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#fff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
+  const mw=104,mh=104,mx=w-mw-12,my=56;
+  ctx.save();ctx.fillStyle="#06101df0";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#8ca6c8";ctx.lineWidth=1.5;ctx.strokeRect(mx,my,mw,mh);
+  ctx.strokeStyle="#ffffff25";ctx.beginPath();ctx.moveTo(mx+mw/2,my);ctx.lineTo(mx+mw/2,my+mh);ctx.moveTo(mx,my+mh/2);ctx.lineTo(mx+mw,my+mh/2);ctx.stroke();
+  for(const p of renderPlayers){for(const c of p.cells){ctx.fillStyle=p.id===selfId?"#ffffff":"#ff7777";const px=mx+c.x/world.width*mw,py=my+c.y/world.height*mh;ctx.beginPath();ctx.arc(px,py,p.id===selfId?3.5:2.5,0,Math.PI*2);ctx.fill();}}
+  ctx.restore();
   if(!document.hidden) requestAnimationFrame(draw);
 }
 document.addEventListener("visibilitychange",()=>{
