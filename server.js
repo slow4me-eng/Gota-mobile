@@ -10,13 +10,14 @@ const PORT = process.env.PORT || 3000;
 // Tunable Gota-inspired physics. These are our own starting values, not
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
-  tickRate: 30,
-  steeringAcceleration: 0.22,
-  steeringDrag: 0.92,
-  baseSpeed: 11,
+  tickRate: 60,
+  // Per-tick values adjusted to preserve the existing movement scale at 60 Hz.
+  steeringAcceleration: 0.1167,
+  steeringDrag: 0.9592,
+  baseSpeed: 5.5,
   massSpeedExponent: 0.12,
-  splitLaunchSpeed: 32,
-  splitLaunchDrag: 0.92,
+  splitLaunchSpeed: 16,
+  splitLaunchDrag: 0.9592,
   splitInputCooldownMs: 25,
   mergeDelayMs: 9000,
   minimumSplitMass: 36
@@ -31,7 +32,7 @@ const MAX_CELLS = 256;
 const VIRUS_COUNT = 4;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
-const MERGE_CHECK_MS = 50;
+const MERGE_CHECK_MS = 33;
 let lastMergeCheck = 0;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
@@ -268,7 +269,7 @@ wss.on("connection", ws => {
       send(ws, JSON.stringify({ type: "splitrun", enabled: player.splitrunEnabled }));
     } else if (msg.type === "move") {
       const now = Date.now();
-      if (now - player.lastMove < 30) return;
+      if (now - player.lastMove < 15) return;
       player.lastMove = now;
       const x = Number(msg.x), y = Number(msg.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -496,11 +497,11 @@ function update() {
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
     if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
-    const c = p.cells[0] || { x: WORLD.width/2, y: WORLD.height/2 };
-    const visibleFood = food.filter(f => {
+    const cameraCells = p.cells.length ? p.cells : [{ x: WORLD.width/2, y: WORLD.height/2 }];
+    const visibleFood = food.filter(f => cameraCells.some(c => {
       const dx=f.x-c.x, dy=f.y-c.y;
       return dx*dx+dy*dy < 2600*2600;
-    });
+    }));
     // Send the full small virus set so camera zoom/viewport changes never hide
     // viruses because of a stale server-side visibility radius.
     const visibleViruses=virusSnapshot;
