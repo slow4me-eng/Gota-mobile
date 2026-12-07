@@ -98,15 +98,22 @@ function bindTapButton(id,callback){
   el.addEventListener("contextmenu",e=>e.preventDefault());
 }
 bindTapButton("split",()=>act("split",false));
-function trickSplit(){
-  // Gota's classic solo trick sequence: four split presses ~25 ms apart.
-  // Each server-side split input splits all eligible cells, producing up to 16 cells.
-  for(let i=0;i<4;i++) setTimeout(()=>act("split",false),i*27);
-}
-bindTapButton("tricksplit",trickSplit);
 bindTapButton("maxsplit",()=>act("split",true));
 bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
 bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
+bindTapButton("fullscreen",async()=>{
+  const root=document.documentElement;
+  try{
+    if(document.fullscreenElement){await document.exitFullscreen();return;}
+    if(root.requestFullscreen){await root.requestFullscreen();return;}
+    if(root.webkitRequestFullscreen){root.webkitRequestFullscreen();return;}
+  }catch(err){console.warn("Fullscreen request was not available:",err);}
+  if(!window.matchMedia("(display-mode: standalone)").matches && !window.navigator.standalone){
+    alert("For true full-screen on iPhone: tap Share in Safari, then Add to Home Screen. Open the game from its new Home Screen icon.");
+  }
+});
+document.addEventListener("fullscreenchange",resize);
+
 
 const feedBtn=document.getElementById("feed");
 feedBtn.addEventListener("pointerdown",e=>{
