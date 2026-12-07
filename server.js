@@ -252,45 +252,59 @@ function runAgnoziaBrain(bot, now) {
 }
 
 wss.on("connection", ws => {
-  let player = null;
+  let player = null, twin = null, activeId = null;
   ws.on("message", raw => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (msg.type === "join" && !player) {
       player = spawnPlayer(ws, msg.name);
-      
-      send(ws, JSON.stringify({ type: "welcome", id: player.id, world: WORLD, maxCells: MAX_CELLS }));
+      twin = spawnPlayer(ws, msg.name);
+      twin.color = player.color;
+      twin.isTwin = true;
+      const primaryCell = player.cells[0], twinCell = twin.cells[0];
+      twinCell.x = Math.max(100, Math.min(WORLD.width-100, primaryCell.x + 260));
+      twinCell.y = Math.max(100, Math.min(WORLD.height-100, primaryCell.y));
+      twinCell.targetX = twinCell.x; twinCell.targetY = twinCell.y;
+      activeId = player.id;
+      send(ws, JSON.stringify({ type: "welcome", id: player.id, twinId: twin.id, activeId, world: WORLD, maxCells: MAX_CELLS }));
       return;
     }
     if (!player) return;
+    if (msg.type === "switch") {
+      activeId = activeId === player.id ? twin.id : player.id;
+      send(ws, JSON.stringify({ type:"active", activeId }));
+      return;
+    }
+    const controlled = activeId === twin?.id ? twin : player;
     if (msg.type === "splitrun") {
-      player.splitrunEnabled = !!msg.enabled;
-      send(ws, JSON.stringify({ type: "splitrun", enabled: player.splitrunEnabled }));
+      controlled.splitrunEnabled = !!msg.enabled;
+      send(ws, JSON.stringify({ type: "splitrun", enabled: controlled.splitrunEnabled }));
     } else if (msg.type === "move") {
       const now = Date.now();
-      if (now - player.lastMove < 30) return;
-      player.lastMove = now;
+      if (now - controlled.lastMove < 30) return;
+      controlled.lastMove = now;
       if (msg.stop) {
-        player.moving = false;
-        const cx = player.cells.reduce((n,c)=>n+c.x,0) / Math.max(1,player.cells.length);
-        const cy = player.cells.reduce((n,c)=>n+c.y,0) / Math.max(1,player.cells.length);
-        for (const c of player.cells) { c.targetX = cx; c.targetY = cy; }
+        controlled.moving = false;
+        const cx = controlled.cells.reduce((n,c)=>n+c.x,0) / Math.max(1,controlled.cells.length);
+        const cy = controlled.cells.reduce((n,c)=>n+c.y,0) / Math.max(1,controlled.cells.length);
+        for (const c of controlled.cells) { c.targetX = cx; c.targetY = cy; }
         return;
       }
       const dx = Number(msg.dx), dy = Number(msg.dy);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      player.moving = Math.hypot(dx,dy) > 0.05;
-      if (!player.moving) return;
-      for (const c of player.cells) {
+      controlled.moving = Math.hypot(dx,dy) > 0.05;
+      if (!controlled.moving) return;
+      for (const c of controlled.cells) {
         c.targetX = Math.max(0, Math.min(WORLD.width, c.x + dx * 1200));
         c.targetY = Math.max(0, Math.min(WORLD.height, c.y + dy * 1200));
       }
-    } else if (msg.type === "split") split(player, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0, !!msg.all);
-    else if (msg.type === "feed") feed(player, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0);
+    } else if (msg.type === "split") split(controlled, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0, !!msg.all);
+    else if (msg.type === "feed") feed(controlled, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0);
   });
   const removeOwner = () => {
     if (!player) return;
     players.delete(player.id);
+    if (twin) players.delete(twin.id);
     for (const [id, q] of players) if (q.isBot && q.ownerId === player.id) players.delete(id);
   };
   ws.on("close", removeOwner);
@@ -505,6 +519,7 @@ function update() {
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
     if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
+    if (p.isTwin) continue;
     const cameraCells = p.cells.length ? p.cells : [{ x: WORLD.width/2, y: WORLD.height/2 }];
     const visibleFood = food.filter(f => cameraCells.some(c => {
       const dx=f.x-c.x, dy=f.y-c.y;
