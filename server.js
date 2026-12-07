@@ -52,7 +52,7 @@ function spawnCell(x, y, mass = 500000) {
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
   const x = rand(1000, WORLD.width - 1000), y = rand(1000, WORLD.height - 1000);
-  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 20000)], score: 500000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
+  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 500000)], score: 500000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
   players.set(id, player);
   return player;
 }
@@ -482,7 +482,7 @@ function update() {
     for (const p of list) {
       if (!p.cells.some(c => dead.has(c))) continue;
       p.cells = p.cells.filter(c => !dead.has(c));
-      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 20000));
+      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 500000));
     }
   }
   }
