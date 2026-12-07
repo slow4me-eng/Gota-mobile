@@ -200,10 +200,11 @@ function draw(){
     ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
     ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle="#ffffffbb";ctx.stroke();
     if(p.id===selfId && r>9){
-      const angle=Math.atan2(aim.y,aim.x),len=Math.max(10,Math.min(30,r*.58));
-      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);
-      ctx.beginPath();ctx.moveTo(r*.18,0);ctx.lineTo(r*.18+len,-len*.22);ctx.lineTo(r*.18+len,len*.22);ctx.closePath();
-      ctx.fillStyle="#ffffffdd";ctx.fill();ctx.restore();
+      const angle=Math.atan2(aim.y,aim.x),len=Math.max(4,Math.min(11,r*.18));
+      const gap=3;
+      ctx.save();ctx.translate(q.x+Math.cos(angle)*(r+gap),q.y+Math.sin(angle)*(r+gap));ctx.rotate(angle);
+      ctx.beginPath();ctx.moveTo(-len*.55,-len*.38);ctx.lineTo(len*.45,0);ctx.lineTo(-len*.55,len*.38);
+      ctx.strokeStyle="#ffffffee";ctx.lineWidth=Math.max(1.2,r*.018);ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();ctx.restore();
     }
     if(r>13){
       ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
