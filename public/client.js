@@ -11,7 +11,7 @@ let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio =
 let feedTimer = null, feedPointer = null;
 let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
-const SNAPSHOT_MS = 1000 / 20;
+const SNAPSHOT_MS = 1000 / 30;
 let lastFrameAt = 0;
 let cameraInitialized = false;
 
@@ -107,30 +107,7 @@ bindTapButton("split",()=>act("split",false));
 bindTapButton("maxsplit",()=>act("split",true));
 bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
 bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
-bindTapButton("fullscreen",async()=>{
-  const root=document.documentElement;
-  const hint=document.getElementById("hint");
-  try{
-    if(document.fullscreenElement || document.webkitFullscreenElement){
-      if(document.exitFullscreen) await document.exitFullscreen();
-      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
-      return;
-    }
-    if(root.requestFullscreen){await root.requestFullscreen();return;}
-    if(root.webkitRequestFullscreen){root.webkitRequestFullscreen();return;}
-  }catch(err){console.warn("Fullscreen request was not available:",err);}
-  // iOS Safari does not allow arbitrary webpages to enter fullscreen.
-  // Show persistent, actionable guidance instead of a possibly suppressed alert.
-  if(!window.navigator.standalone && !window.matchMedia("(display-mode: standalone)").matches){
-    hint.textContent="iPhone: Share → Add to Home Screen → open Gota Mobile from its icon for full screen.";
-    hint.classList.add("hint-visible");
-  } else {
-    hint.textContent="Fullscreen is not supported by this browser. Try landscape orientation.";
-    hint.classList.add("hint-visible");
-  }
-});
-document.addEventListener("fullscreenchange",resize);
-document.addEventListener("webkitfullscreenchange",resize);
+
 
 
 const feedBtn=document.getElementById("feed");
@@ -164,16 +141,26 @@ function draw(){
     return {...p,cells:p.cells.map(c=>{
       const before=oldCells.get(c.id);
       if(!before)return c;
-      return {...c,x:before.x+(c.x-before.x)*alpha,y:before.y+(c.y-before.y)*alpha,r:before.r+(c.r-before.r)*alpha};
+      const x=before.x+(c.x-before.x)*alpha;
+      const y=before.y+(c.y-before.y)*alpha;
+      const lead=(1-alpha)*(1000/30);
+      return {...c,x:x+(c.vx||0)*lead/1000*30,y:y+(c.vy||0)*lead/1000*30,r:before.r+(c.r-before.r)*alpha};
     })};
   });
-  const me=renderPlayers.find(p=>p.id===selfId),follow=me&&me.cells[0];
-  if(follow){
-    const smooth=1-Math.pow(.001,dt/1000);
-    camera.x+=(follow.x-camera.x)*smooth;
-    camera.y+=(follow.y-camera.y)*smooth;
-    const desired=Math.max(.34,Math.min(1.2,1.05/Math.pow(Math.max(1,me.score)/100,.12)))*zoomFactor;
-    camera.scale+=(desired-camera.scale)*(1-Math.pow(.001,dt/1000));
+  const me=renderPlayers.find(p=>p.id===selfId);
+  if(me&&me.cells.length){
+    // Center on the formation bounds so split children remain visible.
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const c of me.cells){minX=Math.min(minX,c.x-c.r);minY=Math.min(minY,c.y-c.r);maxX=Math.max(maxX,c.x+c.r);maxY=Math.max(maxY,c.y+c.r);}
+    const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
+    const spanX=Math.max(1,maxX-minX),spanY=Math.max(1,maxY-minY);
+    const fit=Math.min(viewWidth/(spanX+260),viewHeight/(spanY+300));
+    const massZoom=1.05/Math.pow(Math.max(1,me.score)/100,.12);
+    const desired=Math.max(.18,Math.min(1.2,massZoom,fit))*zoomFactor;
+    const smooth=1-Math.pow(.0005,dt/1000);
+    camera.x+=(centerX-camera.x)*smooth;
+    camera.y+=(centerY-camera.y)*smooth;
+    camera.scale+=(desired-camera.scale)*(1-Math.pow(.0005,dt/1000));
   }
   if(joystickActive&&now-lastMoveSend>55){
     const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
