@@ -22,7 +22,7 @@ function resize(){
   viewHeight = window.innerHeight;
   // Cap backing resolution on phones to avoid expensive 3x/4x canvas redraws.
   const mobile = matchMedia("(pointer:coarse)").matches;
-  pixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2);
+  pixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.2 : 1.75);
   canvas.width = Math.round(viewWidth * pixelRatio);
   canvas.height = Math.round(viewHeight * pixelRatio);
   canvas.style.width = viewWidth + "px";
