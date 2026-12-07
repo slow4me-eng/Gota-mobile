@@ -15,6 +15,12 @@ const snapshotBuffer = [];
 const SNAPSHOT_MS = 1000 / 30;
 const RENDER_DELAY_MS = 55;
 let lastFrameAt = 0;
+let fpsFrames = 0, fpsSampleAt = performance.now();
+const fpsBadge = document.createElement("div");
+fpsBadge.id = "fpsCounter";
+fpsBadge.textContent = "FPS --";
+Object.assign(fpsBadge.style, { position:"fixed", left:"10px", top:"52px", zIndex:"20", padding:"4px 7px", borderRadius:"6px", background:"rgba(4,12,24,.72)", color:"#b9f7d0", font:"600 11px system-ui", pointerEvents:"none" });
+document.body.appendChild(fpsBadge);
 let cameraInitialized = false;
 
 function resize(){
@@ -139,6 +145,13 @@ function draw(){
   const now=performance.now();
   const dt=lastFrameAt?Math.min(40,now-lastFrameAt):16.7;
   lastFrameAt=now;
+  fpsFrames++;
+  if(now-fpsSampleAt>=500){
+    const fps=Math.round(fpsFrames*1000/(now-fpsSampleAt));
+    fpsBadge.textContent="FPS "+fps;
+    fpsBadge.style.color=fps>=50?"#8ff0b2":fps>=30?"#ffd479":"#ff8b8b";
+    fpsFrames=0;fpsSampleAt=now;
+  }
   const renderTime=now-RENDER_DELAY_MS;
   let older=snapshotBuffer[0], newer=snapshotBuffer[snapshotBuffer.length-1];
   for(let i=1;i<snapshotBuffer.length;i++){
