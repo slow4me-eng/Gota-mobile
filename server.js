@@ -260,6 +260,8 @@ wss.on("connection", ws => {
       player = spawnPlayer(ws, msg.name);
       twin = spawnPlayer(ws, msg.name);
       twin.color = player.color;
+      player.groupId = player.id;
+      twin.groupId = player.id;
       twin.isTwin = true;
       const primaryCell = player.cells[0], twinCell = twin.cells[0];
       twinCell.x = Math.max(100, Math.min(WORLD.width-100, primaryCell.x + 260));
@@ -442,6 +444,7 @@ function update() {
           if (b.index <= a.index || dead.has(b.cell)) continue;
           const dx = b.cell.x - a.cell.x, dy = b.cell.y - a.cell.y;
           const distanceSq = dx * dx + dy * dy;
+          if (a.owner.groupId && a.owner.groupId === b.owner.groupId) continue;
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
