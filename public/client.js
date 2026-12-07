@@ -11,7 +11,9 @@ let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio =
 let feedTimer = null, feedPointer = null;
 let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
+const snapshotBuffer = [];
 const SNAPSHOT_MS = 1000 / 30;
+const RENDER_DELAY_MS = 55;
 let lastFrameAt = 0;
 let cameraInitialized = false;
 
@@ -44,6 +46,8 @@ function connect(name){
       currentPlayers=m.players;
       players=currentPlayers;
       snapshotAt=performance.now();
+      snapshotBuffer.push({time:snapshotAt,players:m.players});
+      while(snapshotBuffer.length>4 || (snapshotBuffer.length>2 && snapshotAt-snapshotBuffer[0].time>220)) snapshotBuffer.shift();
       const firstSelf=m.players.find(p=>p.id===selfId);
       if(firstSelf && firstSelf.cells && firstSelf.cells[0] && !cameraInitialized){
         camera.x=firstSelf.cells[0].x; camera.y=firstSelf.cells[0].y;
@@ -132,19 +136,26 @@ function draw(){
   const now=performance.now();
   const dt=lastFrameAt?Math.min(40,now-lastFrameAt):16.7;
   lastFrameAt=now;
-  const alpha=Math.max(0,Math.min(1,(now-snapshotAt)/SNAPSHOT_MS));
-  const oldById=new Map(previousPlayers.map(p=>[p.id,p]));
-  const renderPlayers=currentPlayers.map(p=>{
+  const renderTime=now-RENDER_DELAY_MS;
+  let older=snapshotBuffer[0], newer=snapshotBuffer[snapshotBuffer.length-1];
+  for(let i=1;i<snapshotBuffer.length;i++){
+    if(snapshotBuffer[i].time>=renderTime){older=snapshotBuffer[i-1];newer=snapshotBuffer[i];break;}
+  }
+  const span=older&&newer?Math.max(1,newer.time-older.time):1;
+  const alpha=older&&newer?Math.max(0,Math.min(1,(renderTime-older.time)/span)):1;
+  const oldById=new Map((older?older.players:currentPlayers).map(p=>[p.id,p]));
+  const renderPlayers=(newer?newer.players:currentPlayers).map(p=>{
     const old=oldById.get(p.id);
     if(!old)return p;
     const oldCells=new Map(old.cells.map(c=>[c.id,c]));
     return {...p,cells:p.cells.map(c=>{
       const before=oldCells.get(c.id);
       if(!before)return c;
-      const x=before.x+(c.x-before.x)*alpha;
-      const y=before.y+(c.y-before.y)*alpha;
-      const lead=(1-alpha)*(1000/30);
-      return {...c,x:x+(c.vx||0)*lead/1000*30,y:y+(c.vy||0)*lead/1000*30,r:before.r+(c.r-before.r)*alpha};
+      return {...c,
+        x:before.x+(c.x-before.x)*alpha,
+        y:before.y+(c.y-before.y)*alpha,
+        r:before.r+(c.r-before.r)*alpha
+      };
     })};
   });
   const me=renderPlayers.find(p=>p.id===selfId);
