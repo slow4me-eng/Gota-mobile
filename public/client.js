@@ -213,8 +213,17 @@ function draw(){
   for(const p of renderPlayers)for(const c of p.cells){
     const q=screen(c.x,c.y),r=c.r*camera.scale;
     if(q.x<-r||q.y<-r||q.x>w+r||q.y>h+r)continue;
-    ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
+    // Soft-body "mushiness": stretch slightly along movement and add a gentle jelly wobble.
+    const speed=Math.hypot(c.vx||0,c.vy||0);
+    const moveStretch=Math.min(0.10,speed*0.0035);
+    let phase=0;for(let i=0;i<c.id.length;i++)phase=(phase*31+c.id.charCodeAt(i))>>>0;
+    const wobble=Math.sin(now*0.008+phase)*0.025;
+    const squash=1+moveStretch+wobble;
+    const angle=speed>0.15?Math.atan2(c.vy,c.vx):Math.sin(now*0.002+phase)*0.08;
+    ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);ctx.scale(squash,1/squash);
+    ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
     ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle=(p.id===activeId && (p.id===selfId||p.id===twinId))?"#35bfff":"#ffffffbb";ctx.shadowColor=p.id===activeId?"#159dff":"transparent";ctx.shadowBlur=p.id===activeId?Math.min(14,r*.12):0;ctx.stroke();ctx.shadowBlur=0;
+    ctx.restore();
     if((p.id===selfId||p.id===twinId) && p.id===activeId && r>9){
       const angle=Math.atan2(aim.y,aim.x),len=Math.max(4,Math.min(11,r*.18));
       const cardinal=Math.abs(aim.x)<0.10 || Math.abs(aim.y)<0.10;
