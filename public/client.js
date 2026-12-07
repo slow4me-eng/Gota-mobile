@@ -34,7 +34,75 @@ window.addEventListener("orientationchange",()=>setTimeout(resize,120),{passive:
 if(window.visualViewport) window.visualViewport.addEventListener("resize",resize,{passive:true});
 resize();
 
+let splitrunEnabled=false;
+function connect(name){
+  const scheme=location.protocol==="https:"?"wss":"ws";
+  ws=new WebSocket(`${scheme}://${location.host}`);
+  ws.onopen=()=>{statusEl.textContent="Online";ws.send(JSON.stringify({type:"join",name}))};
+  ws.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch{return}
+    if(m.type==="welcome"){selfId=m.id;world=m.world;target={x:world.width/2,y:world.height/2};join.classList.add("hidden");controls.classList.remove("hidden")}
+    if(m.type==="state"){
+      previousPlayers=currentPlayers.length?currentPlayers: m.players;
+      currentPlayers=m.players;
+      players=currentPlayers;
+      snapshotAt=performance.now();
+      snapshotBuffer.push({time:snapshotAt,players:m.players});
+      while(snapshotBuffer.length>4 || (snapshotBuffer.length>2 && snapshotAt-snapshotBuffer[0].time>220)) snapshotBuffer.shift();
+      const firstSelf=m.players.find(p=>p.id===selfId);
+      if(firstSelf && firstSelf.cells && firstSelf.cells[0] && !cameraInitialized){
+        camera.x=firstSelf.cells[0].x; camera.y=firstSelf.cells[0].y;
+        cameraInitialized=true;
+      }
+      food=m.food;
+      viruses=m.viruses||[];
+      const me=currentPlayers.find(p=>p.id===selfId);
+      if(me) scoreEl.textContent="MASS "+me.score;
+    }
+  };
+  ws.onclose=()=>{statusEl.textContent="Disconnected - reconnecting";setTimeout(()=>{if(!ws||ws.readyState===WebSocket.CLOSED)connect(name)},1600)};
+  ws.onerror=()=>{statusEl.textContent="Connection issue"};
+}
+function send(type,extra={}){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type,...extra}))}
+document.getElementById("play").addEventListener("click",()=>connect(document.getElementById("nickname").value.trim()||"Player"));
 
+const joy=document.getElementById("joystick"), stick=document.getElementById("stick");
+function setJoy(e){
+  const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+  let dx=e.clientX-cx,dy=e.clientY-cy;
+  const max=Math.min(r.width,r.height)*.35,d=Math.hypot(dx,dy)||1;
+  if(d>max){dx=dx/d*max;dy=dy/d*max}
+  stick.style.transform=`translate3d(${dx}px,${dy}px,0)`;
+  const magnitude=Math.hypot(dx,dy);
+  if(magnitude>max*.08) aim={x:dx/max,y:dy/max};
+  joystickActive=true;
+  const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
+  if(cell)send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
+}
+function resetJoy(){joystickActive=false;joystickPointer=null;stick.style.transform="translate3d(0,0,0)"}
+joy.addEventListener("contextmenu",e=>e.preventDefault());
+joy.addEventListener("pointerdown",e=>{
+  if(joystickPointer!==null)return;
+  e.preventDefault();joystickPointer=e.pointerId;
+  try{joy.setPointerCapture(e.pointerId)}catch{}
+  setJoy(e);
+});
+joy.addEventListener("pointermove",e=>{if(e.pointerId===joystickPointer){e.preventDefault();setJoy(e)}});
+joy.addEventListener("pointerup",e=>{if(e.pointerId===joystickPointer)resetJoy()});
+joy.addEventListener("pointercancel",e=>{if(e.pointerId===joystickPointer)resetJoy()});
+joy.addEventListener("lostpointercapture",resetJoy);
+
+function act(type,all=false){send(type,{x:aim.x,y:aim.y,all})}
+const splitrunBtn=document.getElementById("splitrun");
+function toggleSplitrun(e){
+  e.preventDefault();
+  splitrunEnabled=!splitrunEnabled;
+  send("splitrun",{enabled:splitrunEnabled});
+  splitrunBtn.textContent=splitrunEnabled?"RUN: ON":"SPLITRUN";
+  splitrunBtn.classList.toggle("active",splitrunEnabled);
+}
+splitrunBtn.addEventListener("pointerdown",toggleSplitrun);
+splitrunBtn.addEventListener("click",e=>e.preventDefault());
 function bindTapButton(id,callback){
   const el=document.getElementById(id);
   let pointer=null;
@@ -170,11 +238,9 @@ function draw(){
     ctx.beginPath();ctx.arc(q.x-r*.18,q.y-r*.2,r*.18,0,Math.PI*2);ctx.fillStyle="#e1ffd5";ctx.fill();
     ctx.shadowBlur=0;
   }
-  const mw=104,mh=104,mx=w-mw-12,my=56;
-  ctx.save();ctx.fillStyle="#06101df0";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#8ca6c8";ctx.lineWidth=1.5;ctx.strokeRect(mx,my,mw,mh);
-  ctx.strokeStyle="#ffffff25";ctx.beginPath();ctx.moveTo(mx+mw/2,my);ctx.lineTo(mx+mw/2,my+mh);ctx.moveTo(mx,my+mh/2);ctx.lineTo(mx+mw,my+mh/2);ctx.stroke();
-  for(const p of renderPlayers){for(const c of p.cells){ctx.fillStyle=p.id===selfId?"#ffffff":"#ff7777";const px=mx+c.x/world.width*mw,py=my+c.y/world.height*mh;ctx.beginPath();ctx.arc(px,py,p.id===selfId?3.5:2.5,0,Math.PI*2);ctx.fill();}}
-  ctx.restore();
+  const mw=72,mh=72,mx=w-mw-12,my=52;
+  ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
+  for(const p of renderPlayers){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#fff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
   if(!document.hidden) requestAnimationFrame(draw);
 }
 document.addEventListener("visibilitychange",()=>{
