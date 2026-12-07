@@ -272,7 +272,9 @@ wss.on("connection", ws => {
       player.lastMove = now;
       if (msg.stop) {
         player.moving = false;
-        for (const c of player.cells) { c.targetX = c.x; c.targetY = c.y; c.vx = 0; c.vy = 0; }
+        const cx = player.cells.reduce((n,c)=>n+c.x,0) / Math.max(1,player.cells.length);
+        const cy = player.cells.reduce((n,c)=>n+c.y,0) / Math.max(1,player.cells.length);
+        for (const c of player.cells) { c.targetX = cx; c.targetY = cy; }
         return;
       }
       const dx = Number(msg.dx), dy = Number(msg.dy);
