@@ -11,12 +11,12 @@ const PORT = process.env.PORT || 3000;
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
   tickRate: 30,
-  steeringAcceleration: 0.14,
-  steeringDrag: 0.86,
-  baseSpeed: 9.2,
-  massSpeedExponent: 0.15,
-  splitLaunchSpeed: 30,
-  splitLaunchDrag: 0.94,
+  steeringAcceleration: 0.22,
+  steeringDrag: 0.92,
+  baseSpeed: 11,
+  massSpeedExponent: 0.12,
+  splitLaunchSpeed: 32,
+  splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
   mergeDelayMs: 9000,
   minimumSplitMass: 36
