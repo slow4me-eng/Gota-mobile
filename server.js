@@ -313,7 +313,9 @@ wss.on("connection", ws => {
   ws.on("error", removeOwner);
 });
 
+let tickMetricCount = 0, tickMetricTotal = 0, tickMetricMax = 0, tickMetricLastLog = Date.now();
 function update() {
+  const tickStarted = process.hrtime.bigint();
   const now = Date.now();
   for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
@@ -538,6 +540,12 @@ function update() {
     // viruses because of a stale server-side visibility radius.
     const visibleViruses=virusSnapshot;
     send(p.ws, JSON.stringify({ type:"state", self:p.id, players:playerSnapshot, food:visibleFood, viruses:visibleViruses }));
+  }
+  const tickMs = Number(process.hrtime.bigint() - tickStarted) / 1e6;
+  tickMetricCount++; tickMetricTotal += tickMs; tickMetricMax = Math.max(tickMetricMax, tickMs);
+  if (now - tickMetricLastLog >= 10000) {
+    console.log("[perf] tick avg=" + (tickMetricTotal / tickMetricCount).toFixed(2) + "ms max=" + tickMetricMax.toFixed(2) + "ms players=" + players.size + " food=" + food.length);
+    tickMetricCount = 0; tickMetricTotal = 0; tickMetricMax = 0; tickMetricLastLog = now;
   }
 }
 setInterval(update, 1000 / TICK_RATE);
