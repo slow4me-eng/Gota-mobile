@@ -451,7 +451,6 @@ function update() {
           if (b.index <= a.index || dead.has(b.cell)) continue;
           const dx = b.cell.x - a.cell.x, dy = b.cell.y - a.cell.y;
           const distanceSq = dx * dx + dy * dy;
-          if (a.owner.groupId && a.owner.groupId === b.owner.groupId) continue;
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
