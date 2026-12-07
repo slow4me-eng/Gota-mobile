@@ -173,19 +173,74 @@ function update() {
   }
 
   const list = [...players.values()];
-  for (let ai = 0; ai < list.length; ai++) for (let bi = 0; bi < list.length; bi++) {
-    if (ai === bi) continue;
-    const hunter = list[ai], victim = list[bi];
-    for (const a of hunter.cells) for (let j = victim.cells.length - 1; j >= 0; j--) {
-      const b = victim.cells[j], dx = a.x - b.x, dy = a.y - b.y;
-      if (a.mass > b.mass * 1.18 && dx * dx + dy * dy < (radius(a.mass) - radius(b.mass) * 0.25) ** 2) {
-        a.mass += b.mass * 0.9;
-        victim.cells.splice(j, 1);
-        if (!victim.cells.length) victim.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 100));
+
+  // Broad-phase cell collision grid: compare nearby cells only, not every
+  // cell against every other cell. This is especially important after splits.
+  const CELL_BUCKET = 320;
+  const cellBuckets = new Map();
+  const entries = [];
+  let maxRadius = 0;
+  for (const owner of list) for (const cell of owner.cells) {
+    maxRadius = Math.max(maxRadius, radius(cell.mass));
+    const entry = { owner, cell, index: entries.length };
+    entries.push(entry);
+    const key = `${Math.floor(cell.x / CELL_BUCKET)},${Math.floor(cell.y / CELL_BUCKET)}`;
+    let bucket = cellBuckets.get(key);
+    if (!bucket) cellBuckets.set(key, bucket = []);
+    bucket.push(entry);
+  }
+  const dead = new Set();
+  const radiusRange = Math.max(1, Math.ceil((maxRadius * 2) / CELL_BUCKET));
+  for (const a of entries) {
+    if (dead.has(a.cell)) continue;
+    const ax = Math.floor(a.cell.x / CELL_BUCKET), ay = Math.floor(a.cell.y / CELL_BUCKET);
+    for (let ox = -radiusRange; ox <= radiusRange; ox++) {
+      for (let oy = -radiusRange; oy <= radiusRange; oy++) {
+        const bucket = cellBuckets.get(`${ax + ox},${ay + oy}`);
+        if (!bucket) continue;
+        for (const b of bucket) {
+          if (b.index <= a.index || dead.has(b.cell)) continue;
+          const dx = b.cell.x - a.cell.x, dy = b.cell.y - a.cell.y;
+          const distanceSq = dx * dx + dy * dy;
+          if (a.owner === b.owner) {
+            const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
+            if (overlap <= 0) continue;
+            if (now - Math.max(a.cell.born, b.cell.born) > 9000) {
+              const mass = a.cell.mass + b.cell.mass;
+              a.cell.x = (a.cell.x * a.cell.mass + b.cell.x * b.cell.mass) / mass;
+              a.cell.y = (a.cell.y * a.cell.mass + b.cell.y * b.cell.mass) / mass;
+              a.cell.mass = mass;
+              dead.add(b.cell);
+            } else {
+              const distance = Math.sqrt(distanceSq) || 0.01;
+              const push = overlap * 0.08;
+              a.cell.x -= dx / distance * push;
+              a.cell.y -= dy / distance * push;
+              b.cell.x += dx / distance * push;
+              b.cell.y += dy / distance * push;
+            }
+          } else {
+            const ar = radius(a.cell.mass), br = radius(b.cell.mass);
+            if (a.cell.mass > b.cell.mass * 1.18 && distanceSq < (ar - br * 0.25) ** 2) {
+              a.cell.mass += b.cell.mass * 0.9;
+              dead.add(b.cell);
+            } else if (b.cell.mass > a.cell.mass * 1.18 && distanceSq < (br - ar * 0.25) ** 2) {
+              b.cell.mass += a.cell.mass * 0.9;
+              dead.add(a.cell);
+              break;
+            }
+          }
+        }
       }
     }
   }
-
+  if (dead.size) {
+    for (const p of list) {
+      if (!p.cells.some(c => dead.has(c))) continue;
+      p.cells = p.cells.filter(c => !dead.has(c));
+      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 100));
+    }
+  }
   // Serialize the shared player snapshot once per tick instead of once per client.
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
