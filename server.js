@@ -286,8 +286,11 @@ function update() {
               // Once recombination is allowed, ease the pair together over 2.4s.
               // Transfer mass gradually as the cells converge so the merge is visible.
               const duration = 2400;
-              if (!a.cell.mergeStarted) a.cell.mergeStarted = now;
-              if (!b.cell.mergeStarted) b.cell.mergeStarted = now;
+              if (!a.cell.mergeStarted || !b.cell.mergeStarted) {
+                a.cell.mergeStarted = b.cell.mergeStarted = now;
+                a.cell.mergeMass = b.cell.mass;
+                a.cell.mergeTransferred = 0;
+              }
               const progress = Math.min(1, (now - Math.max(a.cell.mergeStarted, b.cell.mergeStarted)) / duration);
               const eased = progress * progress * (3 - 2 * progress);
               const distance = Math.sqrt(distanceSq) || 0.01;
@@ -298,17 +301,20 @@ function update() {
               a.cell.y += (centerY - a.cell.y) * pull;
               b.cell.x += (centerX - b.cell.x) * pull;
               b.cell.y += (centerY - b.cell.y) * pull;
-              const transfer = Math.min(b.cell.mass * 0.16, (a.cell.mass + b.cell.mass) * (progress >= 1 ? 1 : 0.018));
-              if (progress >= 1 || distance < 8) {
+              const desiredTransfer = (a.cell.mergeMass || 0) * eased;
+              const transfer = Math.max(0, desiredTransfer - (a.cell.mergeTransferred || 0));
+              a.cell.mass += transfer;
+              b.cell.mass = Math.max(0.01, b.cell.mass - transfer);
+              a.cell.mergeTransferred = desiredTransfer;
+              if (progress >= 1) {
                 a.cell.mass += b.cell.mass;
                 dead.add(b.cell);
-              } else {
-                a.cell.mass += transfer;
-                b.cell.mass -= transfer;
               }
             } else {
               a.cell.mergeStarted = 0;
               b.cell.mergeStarted = 0;
+              a.cell.mergeMass = 0;
+              a.cell.mergeTransferred = 0;
               const distance = Math.sqrt(distanceSq) || 0.01;
               const push = overlap * 0.08;
               a.cell.x -= dx / distance * push;
