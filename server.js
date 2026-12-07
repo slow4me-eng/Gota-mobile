@@ -528,14 +528,34 @@ function update() {
     cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
+  // Index food once, then query nearby buckets for each player instead of scanning all food.
+  const networkFoodBuckets = new Map();
+  for (const f of food) {
+    const key = bucketKey(f.x, f.y);
+    let bucket = networkFoodBuckets.get(key);
+    if (!bucket) networkFoodBuckets.set(key, bucket = []);
+    bucket.push(f);
+  }
+  const networkRange = Math.ceil(2600 / FOOD_BUCKET_SIZE);
   for (const p of list) {
     if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
     if (p.isTwin) continue;
     const cameraCells = p.cells.length ? p.cells : [{ x: WORLD.width/2, y: WORLD.height/2 }];
-    const visibleFood = food.filter(f => cameraCells.some(c => {
-      const dx=f.x-c.x, dy=f.y-c.y;
-      return dx*dx+dy*dy < 2600*2600;
-    }));
+    const candidateFood = new Set();
+    for (const c of cameraCells) {
+      const bx = Math.floor(c.x / FOOD_BUCKET_SIZE), by = Math.floor(c.y / FOOD_BUCKET_SIZE);
+      for (let ox=-networkRange; ox<=networkRange; ox++) for (let oy=-networkRange; oy<=networkRange; oy++) {
+        const bucket = networkFoodBuckets.get((bx+ox) + "," + (by+oy));
+        if (bucket) for (const f of bucket) candidateFood.add(f);
+      }
+    }
+    const visibleFood = [];
+    for (const f of candidateFood) {
+      for (const c of cameraCells) {
+        const dx=f.x-c.x, dy=f.y-c.y;
+        if (dx*dx+dy*dy < 2600*2600) { visibleFood.push(f); break; }
+      }
+    }
     // Send the full small virus set so camera zoom/viewport changes never hide
     // viruses because of a stale server-side visibility radius.
     const visibleViruses=virusSnapshot;
