@@ -41,8 +41,9 @@ function split(p, x, y, all = false) {
   const now = Date.now();
   if (now - p.lastSplit < 180 || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
-  const len = Math.hypot(x, y) || 1;
-  const nx = (x || 1) / len, ny = (y || 0) / len;
+  const dx = Number.isFinite(x) ? x : 1, dy = Number.isFinite(y) ? y : 0;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = dx / len, ny = dy / len;
   const splitOne = c => {
     const half = c.mass / 2;
     c.mass = half;
