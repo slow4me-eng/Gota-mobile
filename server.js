@@ -16,6 +16,8 @@ const MAX_CELLS = 256;
 const VIRUS_COUNT = 38;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
+const MERGE_CHECK_MS = 140;
+let lastMergeCheck = 0;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
 
@@ -42,10 +44,8 @@ function radius(mass) { return Math.sqrt(mass) * 4.1; }
 function makeVirus(x = rand(250, WORLD.width - 250), y = rand(250, WORLD.height - 250), mass = VIRUS_MIN_MASS) {
   return { id: crypto.randomUUID(), x, y, mass, r: 34 + Math.sqrt(mass) * 2.2, spikes: 16 };
 }
-while (viruses.length < VIRUS_COUNT) {
-  const v = makeVirus();
-  if (![...players.values()].some(p => p.cells.some(c => Math.hypot(c.x-v.x,c.y-v.y)<900))) viruses.push(v);
-}
+// Seed a visible spread of viruses across the playable map at startup.
+while (viruses.length < VIRUS_COUNT) viruses.push(makeVirus());
 function burstCell(player, cell, virus) {
   const index = player.cells.indexOf(cell);
   if (index < 0 || cell.mass < 120) return;
@@ -243,6 +243,11 @@ function update() {
 
   const list = [...players.values()];
 
+  // Cell separation/merging is less frequent than movement simulation.
+  // This avoids spending a full collision pass on every 50 ms server tick.
+  if (now - lastMergeCheck >= MERGE_CHECK_MS) {
+  lastMergeCheck = now;
+
   // Broad-phase cell collision grid: compare nearby cells only, not every
   // cell against every other cell. This is especially important after splits.
   const CELL_BUCKET = 320;
@@ -310,6 +315,8 @@ function update() {
       if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 1000));
     }
   }
+  }
+
   // Serialize the shared player snapshot once per tick instead of once per client.
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
@@ -323,10 +330,9 @@ function update() {
       const dx=f.x-c.x, dy=f.y-c.y;
       return dx*dx+dy*dy < 2600*2600;
     });
-    const visibleViruses=virusSnapshot.filter(v=>{
-      const dx=v.x-c.x,dy=v.y-c.y;
-      return dx*dx+dy*dy<3400*3400;
-    });
+    // Send the full small virus set so camera zoom/viewport changes never hide
+    // viruses because of a stale server-side visibility radius.
+    const visibleViruses=virusSnapshot;
     send(p.ws, JSON.stringify({ type:"state", self:p.id, players:playerSnapshot, food:visibleFood, viruses:visibleViruses }));
   }
 }
