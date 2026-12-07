@@ -9,6 +9,7 @@ let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null, lastMoveSen
 let target = {x:4500,y:4500};
 let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio = 1;
 let feedTimer = null, feedPointer = null;
+let zoomFactor = 1;
 
 function resize(){
   viewWidth = window.innerWidth;
@@ -41,8 +42,8 @@ function connect(name){
         if(c){
           camera.x+=(c.x-camera.x)*.22;
           camera.y+=(c.y-camera.y)*.22;
-          const desired=Math.max(.34,Math.min(1.2,1.05/Math.pow(Math.max(1,me.score)/100,.12)));
-          camera.scale+=(desired-camera.scale)*.07;
+          const desired=Math.max(.34,Math.min(1.2,1.05/Math.pow(Math.max(1,me.score)/100,.12))) * zoomFactor;
+          camera.scale+=(desired-camera.scale)*.12;
         }
       }
     }
@@ -97,6 +98,8 @@ function bindTapButton(id,callback){
 }
 bindTapButton("split",()=>act("split",false));
 bindTapButton("maxsplit",()=>act("split",true));
+bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
+bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
 
 const feedBtn=document.getElementById("feed");
 feedBtn.addEventListener("pointerdown",e=>{
@@ -150,7 +153,7 @@ function draw(){
       if(r>27){ctx.font=`600 ${Math.max(9,Math.min(15,r*.17))}px system-ui`;ctx.fillStyle="#ffffffcc";ctx.fillText(Math.floor(c.mass),q.x,q.y+r*.28)}
     }
   }
-  const mw=86,mh=86,mx=w-mw-12-(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-right"))||0),my=56;
+  const mw=72,mh=72,mx=w-mw-12,my=52;
   ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
   for(const p of players){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#fff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
   requestAnimationFrame(draw);
