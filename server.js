@@ -79,8 +79,10 @@ wss.on("connection", ws => {
     }
     if (!player) return;
     if (msg.type === "move") {
-      const c = player.cells[0];
-      if (c) { c.targetX = Math.max(0, Math.min(WORLD.width, Number(msg.x) || c.x)); c.targetY = Math.max(0, Math.min(WORLD.height, Number(msg.y) || c.y)); }
+      for (const c of player.cells) {
+        c.targetX = Math.max(0, Math.min(WORLD.width, Number(msg.x) || c.x));
+        c.targetY = Math.max(0, Math.min(WORLD.height, Number(msg.y) || c.y));
+      }
     } else if (msg.type === "split") split(player, Number(msg.x) || 1, Number(msg.y) || 0, !!msg.all);
     else if (msg.type === "feed") feed(player, Number(msg.x) || 1, Number(msg.y) || 0);
   });
@@ -145,7 +147,8 @@ function update() {
   }
   for (const p of players.values()) {
     const c = p.cells[0] || { x: WORLD.width/2, y: WORLD.height/2 };
-    send(p.ws, { type: "state", self: p.id, players: [...players.values()].map(q => ({ id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)), cells:q.cells.map(c=>({x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)})) })), food });
+    const visibleFood = food.filter(f => Math.hypot(f.x - c.x, f.y - c.y) < 2600);
+    send(p.ws, { type: "state", self: p.id, players: [...players.values()].map(q => ({ id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)), cells:q.cells.map(c=>({x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)})) })), food: visibleFood });
   }
 }
 setInterval(update, 1000 / TICK_RATE);
