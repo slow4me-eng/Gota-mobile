@@ -11,7 +11,11 @@ const WORLD = { width: 9000, height: 9000 };
 const TICK_RATE = 20;
 const players = new Map();
 const food = [];
+const viruses = [];
 const MAX_CELLS = 256;
+const VIRUS_COUNT = 38;
+const VIRUS_MAX_MASS = 150;
+const VIRUS_MIN_MASS = 100;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
 
@@ -24,17 +28,45 @@ function makeFood() {
 }
 while (food.length < FOOD_COUNT) food.push(makeFood());
 
-function spawnCell(x, y, mass = 100) {
+function spawnCell(x, y, mass = 1000) {
   return { x, y, mass, vx: 0, vy: 0, targetX: x, targetY: y, born: Date.now() };
 }
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
   const x = rand(1000, WORLD.width - 1000), y = rand(1000, WORLD.height - 1000);
-  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y)], score: 0, lastSplit: 0, lastFeed: 0, lastMove: 0 };
+  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 1000)], score: 1000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
   players.set(id, player);
   return player;
 }
 function radius(mass) { return Math.sqrt(mass) * 4.1; }
+function makeVirus(x = rand(250, WORLD.width - 250), y = rand(250, WORLD.height - 250), mass = VIRUS_MIN_MASS) {
+  return { id: crypto.randomUUID(), x, y, mass, r: 34 + Math.sqrt(mass) * 2.2, spikes: 16 };
+}
+while (viruses.length < VIRUS_COUNT) {
+  const v = makeVirus();
+  if (![...players.values()].some(p => p.cells.some(c => Math.hypot(c.x-v.x,c.y-v.y)<900))) viruses.push(v);
+}
+function burstCell(player, cell, virus) {
+  const index = player.cells.indexOf(cell);
+  if (index < 0 || cell.mass < 120) return;
+  const total = cell.mass * 0.96;
+  const available = MAX_CELLS - player.cells.length + 1;
+  const pieces = Math.min(16, available, Math.max(2, Math.floor(cell.mass / 65)));
+  if (pieces < 2) return;
+  player.cells.splice(index, 1);
+  const baseAngle = Math.atan2(cell.y - virus.y, cell.x - virus.x);
+  const pieceMass = total / pieces;
+  for (let i=0;i<pieces;i++) {
+    const angle = baseAngle + (Math.PI * 2 * i / pieces);
+    const distance = virus.r + radius(pieceMass) * 0.8;
+    const c = spawnCell(cell.x + Math.cos(angle)*distance, cell.y + Math.sin(angle)*distance, pieceMass);
+    c.vx = Math.cos(angle) * 18;
+    c.vy = Math.sin(angle) * 18;
+    c.targetX = c.x + Math.cos(angle) * 500;
+    c.targetY = c.y + Math.sin(angle) * 500;
+    player.cells.push(c);
+  }
+}
 function send(ws, data) {
   if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 512 * 1024) ws.send(data);
 }
@@ -147,6 +179,30 @@ function update() {
     bucket.push(i);
   }
   const consumed = new Set();
+  // Ejected mass feeds nearby viruses; once a virus reaches its cap it buds a new one.
+  for (let fi=food.length-1;fi>=0;fi--) {
+    const f=food[fi];
+    if (!f.ejected) continue;
+    for (const v of viruses) {
+      const dx=f.x-v.x,dy=f.y-v.y;
+      if (dx*dx+dy*dy < (v.r+f.r)*(v.r+f.r)) {
+        v.mass += 8;
+        v.r = 34 + Math.sqrt(v.mass)*2.2;
+        consumed.add(fi);
+        if (v.mass >= VIRUS_MAX_MASS) {
+          const angle=rand(0,Math.PI*2),dist=v.r+28;
+          viruses.push(makeVirus(
+            Math.max(100,Math.min(WORLD.width-100,v.x+Math.cos(angle)*dist)),
+            Math.max(100,Math.min(WORLD.height-100,v.y+Math.sin(angle)*dist)),
+            VIRUS_MIN_MASS
+          ));
+          v.mass=VIRUS_MIN_MASS;
+          v.r=34+Math.sqrt(v.mass)*2.2;
+        }
+        break;
+      }
+    }
+  }
   for (const p of players.values()) for (const c of p.cells) {
     const reach = radius(c.mass) + 7;
     const range = Math.ceil(reach / FOOD_BUCKET_SIZE);
@@ -170,6 +226,19 @@ function update() {
     food.length = 0;
     food.push(...remaining);
     for (let i = 0; i < consumed.size; i++) food.push(makeFood());
+  }
+
+  // Virus contact bursts sufficiently large cells into a fan of smaller cells.
+  for (const p of players.values()) {
+    for (const c of [...p.cells]) {
+      for (const v of viruses) {
+        const dx=c.x-v.x,dy=c.y-v.y,reach=radius(c.mass)+v.r;
+        if (c.mass>=120 && dx*dx+dy*dy<reach*reach) {
+          burstCell(p,c,v);
+          break;
+        }
+      }
+    }
   }
 
   const list = [...players.values()];
@@ -238,7 +307,7 @@ function update() {
     for (const p of list) {
       if (!p.cells.some(c => dead.has(c))) continue;
       p.cells = p.cells.filter(c => !dead.has(c));
-      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 100));
+      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 1000));
     }
   }
   // Serialize the shared player snapshot once per tick instead of once per client.
@@ -246,6 +315,7 @@ function update() {
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
     cells:q.cells.map(c=>({x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)}))
   }));
+  const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
     if (p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
     const c = p.cells[0] || { x: WORLD.width/2, y: WORLD.height/2 };
@@ -253,7 +323,11 @@ function update() {
       const dx=f.x-c.x, dy=f.y-c.y;
       return dx*dx+dy*dy < 2600*2600;
     });
-    send(p.ws, JSON.stringify({ type:"state", self:p.id, players:playerSnapshot, food:visibleFood }));
+    const visibleViruses=virusSnapshot.filter(v=>{
+      const dx=v.x-c.x,dy=v.y-c.y;
+      return dx*dx+dy*dy<3400*3400;
+    });
+    send(p.ws, JSON.stringify({ type:"state", self:p.id, players:playerSnapshot, food:visibleFood, viruses:visibleViruses }));
   }
 }
 setInterval(update, 1000 / TICK_RATE);
