@@ -73,26 +73,43 @@ function send(ws, data) {
 function totalMass(p) { return p.cells.reduce((s, c) => s + c.mass, 0); }
 function split(p, x, y, all = false) {
   const now = Date.now();
-  if (now - p.lastSplit < 180 || p.cells.length >= MAX_CELLS) return;
+  // Gota-style split input acts on every eligible cell, not only the largest.
+  // Rapid repeated inputs create the classic 2x -> 4x -> 8x -> 16x trick split.
+  if (now - p.lastSplit < 20 || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
   const dx = Number.isFinite(x) ? x : 1, dy = Number.isFinite(y) ? y : 0;
   const len = Math.hypot(dx, dy) || 1, nx = dx / len, ny = dy / len;
-  const splitOne = c => {
+  const eligible = p.cells.filter(c => c.mass >= 36);
+  if (!eligible.length) return;
+  for (const c of eligible) {
+    if (p.cells.length >= MAX_CELLS) break;
+    if (!p.cells.includes(c) || c.mass < 36) continue;
     const half = c.mass / 2;
     c.mass = half;
-    p.cells.push({ ...spawnCell(c.x + nx * radius(half) * 1.55, c.y + ny * radius(half) * 1.55, half), vx: nx * 21, vy: ny * 21 });
-  };
-  if (!all) {
-    let largest = null;
-    for (const c of p.cells) if (c.mass >= 36 && (!largest || c.mass > largest.mass)) largest = c;
-    if (largest) splitOne(largest);
-    return;
+    const child = spawnCell(
+      c.x + nx * radius(half) * 1.55,
+      c.y + ny * radius(half) * 1.55,
+      half
+    );
+    child.vx = nx * 21;
+    child.vy = ny * 21;
+    child.targetX = c.targetX;
+    child.targetY = c.targetY;
+    p.cells.push(child);
   }
-  while (p.cells.length < MAX_CELLS) {
-    let largest = null;
-    for (const c of p.cells) if (c.mass >= 36 && (!largest || c.mass > largest.mass)) largest = c;
-    if (!largest) break;
-    splitOne(largest);
+  // Retain the legacy max-split action as a separate explicit command.
+  if (all) {
+    while (p.cells.length < MAX_CELLS) {
+      let largest = null;
+      for (const c of p.cells) if (c.mass >= 36 && (!largest || c.mass > largest.mass)) largest = c;
+      if (!largest) break;
+      const half = largest.mass / 2;
+      largest.mass = half;
+      const child = spawnCell(largest.x + nx * radius(half) * 1.55, largest.y + ny * radius(half) * 1.55, half);
+      child.vx = nx * 21; child.vy = ny * 21;
+      child.targetX = largest.targetX; child.targetY = largest.targetY;
+      p.cells.push(child);
+    }
   }
 }
 function feed(p, x, y) {
