@@ -18,7 +18,7 @@ const PHYSICS = {
   splitLaunchSpeed: 32,
   splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
-  mergeDelayMs: 9000,
+  mergeDelayMs: 6500,
   minimumSplitMass: 36
 };
 
@@ -287,14 +287,14 @@ wss.on("connection", ws => {
       controlled.lastMove = now;
       if (msg.stop) {
         controlled.moving = false;
-        const cx = controlled.cells.reduce((n,c)=>n+c.x,0) / Math.max(1,controlled.cells.length);
-        const cy = controlled.cells.reduce((n,c)=>n+c.y,0) / Math.max(1,controlled.cells.length);
-        for (const c of controlled.cells) { c.targetX = cx; c.targetY = cy; }
+        controlled.regrouping = true;
+        for (const c of controlled.cells) { c.launchVx = 0; c.launchVy = 0; }
         return;
       }
       const dx = Number(msg.dx), dy = Number(msg.dy);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
       controlled.moving = Math.hypot(dx,dy) > 0.05;
+      controlled.regrouping = false;
       if (!controlled.moving) return;
       for (const c of controlled.cells) {
         c.targetX = Math.max(0, Math.min(WORLD.width, c.x + dx * 1200));
@@ -317,11 +317,18 @@ function update() {
   const now = Date.now();
   for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
+    if (p.regrouping && p.cells.length > 1) {
+      const cx = p.cells.reduce((n,c)=>n+c.x,0) / p.cells.length;
+      const cy = p.cells.reduce((n,c)=>n+c.y,0) / p.cells.length;
+      for (const c of p.cells) { c.targetX = cx; c.targetY = cy; }
+    }
     for (const c of p.cells) {
       const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
-      const speed = Math.max(2.4, PHYSICS.baseSpeed / Math.pow(Math.max(1, c.mass) / 100, PHYSICS.massSpeedExponent));
-      c.vx += (dx / d * speed - c.vx) * PHYSICS.steeringAcceleration;
-      c.vy += (dy / d * speed - c.vy) * PHYSICS.steeringAcceleration;
+      const normalSpeed = Math.max(2.4, PHYSICS.baseSpeed / Math.pow(Math.max(1, c.mass) / 100, PHYSICS.massSpeedExponent));
+      const speed = p.regrouping ? Math.max(7, normalSpeed * 1.8) : normalSpeed;
+      const acceleration = p.regrouping ? Math.min(0.48, PHYSICS.steeringAcceleration * 1.9) : PHYSICS.steeringAcceleration;
+      c.vx += (dx / d * speed - c.vx) * acceleration;
+      c.vy += (dy / d * speed - c.vy) * acceleration;
       // Split launch is independent from steering so the normal follow force
       // cannot cancel the attack impulse immediately.
       c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx + c.launchVx));
