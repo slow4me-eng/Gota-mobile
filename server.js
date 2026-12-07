@@ -345,7 +345,7 @@ function update() {
   // Serialize the shared player snapshot once per tick instead of once per client.
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
-    cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)}))
+    cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
