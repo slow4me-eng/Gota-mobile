@@ -34,6 +34,7 @@ window.addEventListener("orientationchange",()=>setTimeout(resize,120),{passive:
 if(window.visualViewport) window.visualViewport.addEventListener("resize",resize,{passive:true});
 resize();
 
+let splitrunEnabled=false;
 function connect(name){
   const scheme=location.protocol==="https:"?"wss":"ws";
   ws=new WebSocket(`${scheme}://${location.host}`);
@@ -92,6 +93,13 @@ joy.addEventListener("pointercancel",e=>{if(e.pointerId===joystickPointer)resetJ
 joy.addEventListener("lostpointercapture",resetJoy);
 
 function act(type,all=false){send(type,{x:aim.x,y:aim.y,all})}
+const splitrunBtn=document.getElementById("splitrun");
+splitrunBtn.addEventListener("click",()=>{
+  splitrunEnabled=!splitrunEnabled;
+  send("splitrun",{enabled:splitrunEnabled});
+  splitrunBtn.textContent=splitrunEnabled?"SPLITRUN ON":"SPLITRUN";
+  splitrunBtn.classList.toggle("active",splitrunEnabled);
+});
 function bindTapButton(id,callback){
   const el=document.getElementById(id);
   let pointer=null;
