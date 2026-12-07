@@ -5,7 +5,7 @@ const controls = document.getElementById("controls");
 const statusEl = document.getElementById("status");
 const scoreEl = document.getElementById("score");
 let ws, selfId = null, world = {width:9000,height:9000}, players = [], food = [], camera = {x:4500,y:4500,scale:1};
-let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null;
+let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null, lastMoveSend = 0;
 let target = {x:4500,y:4500}, lastState = 0;
 
 function resize(){const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.floor(innerWidth*dpr);canvas.height=Math.floor(innerHeight*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}
@@ -38,6 +38,12 @@ feedBtn.addEventListener("pointerup",stopFeed);feedBtn.addEventListener("pointer
 
 function screen(x,y){return {x:(x-camera.x)*camera.scale+innerWidth/2,y:(y-camera.y)*camera.scale+innerHeight/2}}
 function draw(){
+  const now=performance.now();
+  if(joystickActive && now-lastMoveSend>70){
+    const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
+    if(cell) send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
+    lastMoveSend=now;
+  }
   const w=innerWidth,h=innerHeight;ctx.clearRect(0,0,w,h);
   const spacing=100*camera.scale;ctx.beginPath();ctx.strokeStyle="#ffffff09";ctx.lineWidth=1;
   const ox=((w/2-camera.x*camera.scale)%spacing+spacing)%spacing,oy=((h/2-camera.y*camera.scale)%spacing+spacing)%spacing;
