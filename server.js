@@ -46,13 +46,13 @@ function makeFood() {
 }
 while (food.length < FOOD_COUNT) food.push(makeFood());
 
-function spawnCell(x, y, mass = 20000) {
+function spawnCell(x, y, mass = 500000) {
   return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, launchVx: 0, launchVy: 0, targetX: x, targetY: y, born: Date.now() };
 }
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
   const x = rand(1000, WORLD.width - 1000), y = rand(1000, WORLD.height - 1000);
-  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 20000)], score: 20000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
+  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 20000)], score: 500000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
   players.set(id, player);
   return player;
 }
@@ -258,7 +258,7 @@ wss.on("connection", ws => {
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (msg.type === "join" && !player) {
       player = spawnPlayer(ws, msg.name);
-      spawnAgnozia(player);
+      
       send(ws, JSON.stringify({ type: "welcome", id: player.id, world: WORLD, maxCells: MAX_CELLS }));
       return;
     }
