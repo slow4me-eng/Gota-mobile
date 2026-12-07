@@ -164,9 +164,21 @@ function draw(){
     if(p.x<-20||p.y<-20||p.x>w+20||p.y>h+20)continue;
     ctx.beginPath();ctx.fillStyle=f.color||"#65dfad";ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();
   }
+  for(const p of renderPlayers)for(const c of p.cells){
+    const q=screen(c.x,c.y),r=c.r*camera.scale;
+    if(q.x<-r||q.y<-r||q.x>w+r||q.y>h+r)continue;
+    ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
+    ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle="#ffffffbb";ctx.stroke();
+    if(r>13){
+      ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.font=`700 ${Math.max(10,Math.min(22,r*.28))}px system-ui`;
+      ctx.fillText(p.name,q.x,q.y);
+      if(r>27){ctx.font=`600 ${Math.max(9,Math.min(15,r*.17))}px system-ui`;ctx.fillStyle="#ffffffcc";ctx.fillText(Math.floor(c.mass),q.x,q.y+r*.28)}
+    }
+  }
   // Gota-style green viruses with a spiked silhouette and shaded core.
   for(const v of viruses){
-    const q=screen(v.x,v.y),r=v.r*camera.scale;
+    const q=screen(v.x,v.y),r=Math.max(9,v.r*camera.scale);
     if(q.x<-r-8||q.y<-r-8||q.x>w+r+8||q.y>h+r+8)continue;
     ctx.beginPath();
     for(let i=0;i<v.spikes*2;i++){
@@ -179,20 +191,10 @@ function draw(){
     const grad=ctx.createRadialGradient(q.x-r*.25,q.y-r*.3,r*.08,q.x,q.y,r);
     grad.addColorStop(0,"#b7ff9a");grad.addColorStop(.55,"#42d65e");grad.addColorStop(1,"#087b36");
     ctx.fillStyle=grad;ctx.fill();
-    ctx.lineWidth=Math.max(1.5,r*.08);ctx.strokeStyle="#baff9b";ctx.stroke();
-    ctx.beginPath();ctx.arc(q.x-r*.18,q.y-r*.2,r*.18,0,Math.PI*2);ctx.fillStyle="#e1ffd5aa";ctx.fill();
-  }
-  for(const p of renderPlayers)for(const c of p.cells){
-    const q=screen(c.x,c.y),r=c.r*camera.scale;
-    if(q.x<-r||q.y<-r||q.x>w+r||q.y>h+r)continue;
-    ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
-    ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle="#ffffffbb";ctx.stroke();
-    if(r>13){
-      ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
-      ctx.font=`700 ${Math.max(10,Math.min(22,r*.28))}px system-ui`;
-      ctx.fillText(p.name,q.x,q.y);
-      if(r>27){ctx.font=`600 ${Math.max(9,Math.min(15,r*.17))}px system-ui`;ctx.fillStyle="#ffffffcc";ctx.fillText(Math.floor(c.mass),q.x,q.y+r*.28)}
-    }
+    ctx.lineWidth=Math.max(2,r*.08);ctx.strokeStyle="#d8ffbf";ctx.stroke();
+    ctx.shadowColor="#36ff68";ctx.shadowBlur=Math.min(18,r*.35);
+    ctx.beginPath();ctx.arc(q.x-r*.18,q.y-r*.2,r*.18,0,Math.PI*2);ctx.fillStyle="#e1ffd5";ctx.fill();
+    ctx.shadowBlur=0;
   }
   const mw=72,mh=72,mx=w-mw-12,my=52;
   ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
