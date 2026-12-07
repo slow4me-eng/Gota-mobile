@@ -94,12 +94,15 @@ joy.addEventListener("lostpointercapture",resetJoy);
 
 function act(type,all=false){send(type,{x:aim.x,y:aim.y,all})}
 const splitrunBtn=document.getElementById("splitrun");
-splitrunBtn.addEventListener("click",()=>{
+function toggleSplitrun(e){
+  e.preventDefault();
   splitrunEnabled=!splitrunEnabled;
   send("splitrun",{enabled:splitrunEnabled});
-  splitrunBtn.textContent=splitrunEnabled?"SPLITRUN ON":"SPLITRUN";
+  splitrunBtn.textContent=splitrunEnabled?"RUN: ON":"SPLITRUN";
   splitrunBtn.classList.toggle("active",splitrunEnabled);
-});
+}
+splitrunBtn.addEventListener("pointerdown",toggleSplitrun);
+splitrunBtn.addEventListener("click",e=>e.preventDefault());
 function bindTapButton(id,callback){
   const el=document.getElementById(id);
   let pointer=null;
