@@ -283,8 +283,8 @@ wss.on("connection", ws => {
         c.targetX = Math.max(0, Math.min(WORLD.width, c.x + dx * 1200));
         c.targetY = Math.max(0, Math.min(WORLD.height, c.y + dy * 1200));
       }
-    } else if (msg.type === "split") split(player, Number(msg.x) || 1, Number(msg.y) || 0, !!msg.all);
-    else if (msg.type === "feed") feed(player, Number(msg.x) || 1, Number(msg.y) || 0);
+    } else if (msg.type === "split") split(player, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0, !!msg.all);
+    else if (msg.type === "feed") feed(player, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0);
   });
   const removeOwner = () => {
     if (!player) return;
