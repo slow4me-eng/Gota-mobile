@@ -105,8 +105,8 @@ function split(p, x, y, all = false) {
       if (!largest) break;
       const half = largest.mass / 2;
       largest.mass = half;
-      const child = spawnCell(largest.x + nx * radius(half) * 1.55, largest.y + ny * radius(half) * 1.55, half);
-      child.vx = nx * 21; child.vy = ny * 21;
+      const child = spawnCell(largest.x + nx * radius(half) * 0.9, largest.y + ny * radius(half) * 0.9, half);
+      child.vx = nx * 13; child.vy = ny * 13;
       child.targetX = largest.targetX; child.targetY = largest.targetY;
       p.cells.push(child);
     }
@@ -165,20 +165,6 @@ function update() {
       c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx));
       c.y = Math.max(radius(c.mass), Math.min(WORLD.height - radius(c.mass), c.y + c.vy));
       c.vx *= 0.88; c.vy *= 0.88;
-    }
-    for (let i = 0; i < p.cells.length; i++) for (let j = i + 1; j < p.cells.length; j++) {
-      const a = p.cells[i], b = p.cells[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
-      const overlap = radius(a.mass) + radius(b.mass) - d;
-      if (overlap > 0 && now - Math.max(a.born, b.born) > 9000) {
-        const mass = a.mass + b.mass;
-        a.x = (a.x * a.mass + b.x * b.mass) / mass;
-        a.y = (a.y * a.mass + b.y * b.mass) / mass;
-        a.mass = mass; p.cells.splice(j, 1); j--;
-      } else if (overlap > 0) {
-        const push = overlap * 0.08;
-        a.x -= dx / d * push; a.y -= dy / d * push;
-        b.x += dx / d * push; b.y += dy / d * push;
-      }
     }
   }
 
@@ -297,12 +283,32 @@ function update() {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
             if (now - Math.max(a.cell.born, b.cell.born) > 9000) {
-              const mass = a.cell.mass + b.cell.mass;
-              a.cell.x = (a.cell.x * a.cell.mass + b.cell.x * b.cell.mass) / mass;
-              a.cell.y = (a.cell.y * a.cell.mass + b.cell.y * b.cell.mass) / mass;
-              a.cell.mass = mass;
-              dead.add(b.cell);
+              // Once recombination is allowed, ease the pair together over 2.4s.
+              // Transfer mass gradually as the cells converge so the merge is visible.
+              const duration = 2400;
+              if (!a.cell.mergeStarted) a.cell.mergeStarted = now;
+              if (!b.cell.mergeStarted) b.cell.mergeStarted = now;
+              const progress = Math.min(1, (now - Math.max(a.cell.mergeStarted, b.cell.mergeStarted)) / duration);
+              const eased = progress * progress * (3 - 2 * progress);
+              const distance = Math.sqrt(distanceSq) || 0.01;
+              const centerX = (a.cell.x * a.cell.mass + b.cell.x * b.cell.mass) / (a.cell.mass + b.cell.mass);
+              const centerY = (a.cell.y * a.cell.mass + b.cell.y * b.cell.mass) / (a.cell.mass + b.cell.mass);
+              const pull = 0.045 + eased * 0.13;
+              a.cell.x += (centerX - a.cell.x) * pull;
+              a.cell.y += (centerY - a.cell.y) * pull;
+              b.cell.x += (centerX - b.cell.x) * pull;
+              b.cell.y += (centerY - b.cell.y) * pull;
+              const transfer = Math.min(b.cell.mass * 0.16, (a.cell.mass + b.cell.mass) * (progress >= 1 ? 1 : 0.018));
+              if (progress >= 1 || distance < 8) {
+                a.cell.mass += b.cell.mass;
+                dead.add(b.cell);
+              } else {
+                a.cell.mass += transfer;
+                b.cell.mass -= transfer;
+              }
             } else {
+              a.cell.mergeStarted = 0;
+              b.cell.mergeStarted = 0;
               const distance = Math.sqrt(distanceSq) || 0.01;
               const push = overlap * 0.08;
               a.cell.x -= dx / distance * push;
@@ -337,7 +343,7 @@ function update() {
   // Serialize the shared player snapshot once per tick instead of once per client.
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
-    cells:q.cells.map(c=>({x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)}))
+    cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
