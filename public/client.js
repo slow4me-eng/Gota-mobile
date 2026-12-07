@@ -10,11 +10,16 @@ let target = {x:4500,y:4500};
 let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio = 1;
 let feedTimer = null, feedPointer = null;
 let zoomFactor = 1;
+let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
+const SNAPSHOT_MS = 1000 / 20;
+let lastFrameAt = 0;
 
 function resize(){
   viewWidth = window.innerWidth;
   viewHeight = window.innerHeight;
-  pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
+  // Cap backing resolution on phones to avoid expensive 3x/4x canvas redraws.
+  const mobile = matchMedia("(pointer:coarse)").matches;
+  pixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2);
   canvas.width = Math.round(viewWidth * pixelRatio);
   canvas.height = Math.round(viewHeight * pixelRatio);
   canvas.style.width = viewWidth + "px";
@@ -34,18 +39,13 @@ function connect(name){
     let m;try{m=JSON.parse(e.data)}catch{return}
     if(m.type==="welcome"){selfId=m.id;world=m.world;target={x:world.width/2,y:world.height/2};join.classList.add("hidden");controls.classList.remove("hidden")}
     if(m.type==="state"){
-      players=m.players;food=m.food;
-      const me=players.find(p=>p.id===selfId);
-      if(me){
-        scoreEl.textContent="MASS "+me.score;
-        const c=me.cells[0];
-        if(c){
-          camera.x+=(c.x-camera.x)*.22;
-          camera.y+=(c.y-camera.y)*.22;
-          const desired=Math.max(.34,Math.min(1.2,1.05/Math.pow(Math.max(1,me.score)/100,.12))) * zoomFactor;
-          camera.scale+=(desired-camera.scale)*.12;
-        }
-      }
+      previousPlayers=currentPlayers.length?currentPlayers: m.players;
+      currentPlayers=m.players;
+      players=currentPlayers;
+      snapshotAt=performance.now();
+      food=m.food;
+      const me=currentPlayers.find(p=>p.id===selfId);
+      if(me) scoreEl.textContent="MASS "+me.score;
     }
   };
   ws.onclose=()=>{statusEl.textContent="Disconnected - reconnecting";setTimeout(()=>{if(!ws||ws.readyState===WebSocket.CLOSED)connect(name)},1600)};
@@ -121,6 +121,28 @@ feedBtn.addEventListener("lostpointercapture",()=>stopFeed());
 function screen(x,y){return {x:(x-camera.x)*camera.scale+viewWidth/2,y:(y-camera.y)*camera.scale+viewHeight/2}}
 function draw(){
   const now=performance.now();
+  const dt=lastFrameAt?Math.min(40,now-lastFrameAt):16.7;
+  lastFrameAt=now;
+  const alpha=Math.max(0,Math.min(1,(now-snapshotAt)/SNAPSHOT_MS));
+  const oldById=new Map(previousPlayers.map(p=>[p.id,p]));
+  const renderPlayers=currentPlayers.map(p=>{
+    const old=oldById.get(p.id);
+    if(!old)return p;
+    const oldCells=new Map(old.cells.map((c,i)=>[i,c]));
+    return {...p,cells:p.cells.map((c,i)=>{
+      const before=oldCells.get(i);
+      if(!before)return c;
+      return {...c,x:before.x+(c.x-before.x)*alpha,y:before.y+(c.y-before.y)*alpha,r:before.r+(c.r-before.r)*alpha};
+    })};
+  });
+  const me=renderPlayers.find(p=>p.id===selfId),follow=me&&me.cells[0];
+  if(follow){
+    const smooth=1-Math.pow(.001,dt/1000);
+    camera.x+=(follow.x-camera.x)*smooth;
+    camera.y+=(follow.y-camera.y)*smooth;
+    const desired=Math.max(.34,Math.min(1.2,1.05/Math.pow(Math.max(1,me.score)/100,.12)))*zoomFactor;
+    camera.scale+=(desired-camera.scale)*(1-Math.pow(.001,dt/1000));
+  }
   if(joystickActive&&now-lastMoveSend>55){
     const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
     if(cell)send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
@@ -141,7 +163,7 @@ function draw(){
     if(p.x<-20||p.y<-20||p.x>w+20||p.y>h+20)continue;
     ctx.beginPath();ctx.fillStyle=f.color||"#65dfad";ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();
   }
-  for(const p of players)for(const c of p.cells){
+  for(const p of renderPlayers)for(const c of p.cells){
     const q=screen(c.x,c.y),r=c.r*camera.scale;
     if(q.x<-r||q.y<-r||q.x>w+r||q.y>h+r)continue;
     ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
@@ -155,7 +177,10 @@ function draw(){
   }
   const mw=72,mh=72,mx=w-mw-12,my=52;
   ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
-  for(const p of players){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#fff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
-  requestAnimationFrame(draw);
+  for(const p of renderPlayers){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#fff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
+  if(!document.hidden) requestAnimationFrame(draw);
 }
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden){lastFrameAt=0;requestAnimationFrame(draw)}
+});
 requestAnimationFrame(draw);
