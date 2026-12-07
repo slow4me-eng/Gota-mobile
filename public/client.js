@@ -108,7 +108,7 @@ function bindTapButton(id,callback,repeatMs=0){
   el.addEventListener("lostpointercapture",()=>{pointer=null;el.classList.remove("pressed")});
   el.addEventListener("contextmenu",e=>e.preventDefault());
 }
-bindTapButton("split",()=>act("split",false),85);
+bindTapButton("split",()=>act("split",false));
 bindTapButton("maxsplit",()=>act("split",true));
 bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
 bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
@@ -202,10 +202,13 @@ function draw(){
     ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle="#ffffffbb";ctx.stroke();
     if(p.id===selfId && r>9){
       const angle=Math.atan2(aim.y,aim.x),len=Math.max(4,Math.min(11,r*.18));
+      const cardinal=Math.abs(aim.x)<0.10 || Math.abs(aim.y)<0.10;
+      const perfect=me.cells.length===1 && cardinal;
       const gap=3;
       ctx.save();ctx.translate(q.x+Math.cos(angle)*(r+gap),q.y+Math.sin(angle)*(r+gap));ctx.rotate(angle);
       ctx.beginPath();ctx.moveTo(-len*.55,-len*.38);ctx.lineTo(len*.45,0);ctx.lineTo(-len*.55,len*.38);
-      ctx.strokeStyle="#ffffffee";ctx.lineWidth=Math.max(1.2,r*.018);ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();ctx.restore();
+      ctx.strokeStyle=perfect?"#35bfff":"#ffffffee";ctx.shadowColor=perfect?"#159dff":"transparent";ctx.shadowBlur=perfect?12:0;
+      ctx.lineWidth=Math.max(1.2,r*.018);ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();ctx.restore();
     }
     if(r>13){
       ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
