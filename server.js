@@ -28,12 +28,12 @@ const players = new Map();
 const food = [];
 const viruses = [];
 const MAX_CELLS = 256;
-const VIRUS_COUNT = 4;
+const VIRUS_COUNT = 18;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
 const MERGE_CHECK_MS = 33;
 let lastMergeCheck = 0;
-const FOOD_COUNT = 900;
+const FOOD_COUNT = 0;
 const FOOD_BUCKET_SIZE = 160;
 
 
@@ -44,7 +44,7 @@ function rand(min, max) { return Math.random() * (max - min) + min; }
 function makeFood() {
   return { id: crypto.randomUUID(), x: rand(30, WORLD.width - 30), y: rand(30, WORLD.height - 30), r: rand(4, 7), color: `hsl(${Math.floor(rand(0, 360))} 85% 65%)` };
 }
-while (food.length < FOOD_COUNT) food.push(makeFood());
+// Normal food pellets are disabled. Players farm mass by popping viruses.
 
 function spawnCell(x, y, mass = 80000) {
   return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, launchVx: 0, launchVy: 0, targetX: x, targetY: y, born: Date.now() };
@@ -87,7 +87,8 @@ while (viruses.length < VIRUS_COUNT) viruses.push(makeVirus());
 function burstCell(player, cell, virus) {
   const index = player.cells.indexOf(cell);
   if (index < 0 || cell.mass < 120) return;
-  const total = cell.mass * 0.96;
+  // Virus pops reward a 30% total-mass bonus for virus-based farming.
+  const total = cell.mass * 1.30;
   const available = MAX_CELLS - player.cells.length + 1;
   const pieces = Math.min(16, available, Math.max(2, Math.floor(cell.mass / 65)));
   if (pieces < 2) return;
@@ -151,17 +152,8 @@ function split(p, x, y, all = false) {
     }
   }
 }
-function feed(p, x, y) {
-  const now = Date.now();
-  if (now - p.lastFeed < 95) return;
-  p.lastFeed = now;
-  const len = Math.hypot(x, y) || 1, nx = x / len, ny = y / len;
-  for (const c of p.cells) {
-    if (c.mass < 24) continue;
-    c.mass -= 12;
-    const r = radius(c.mass);
-    food.push({ id: crypto.randomUUID(), x: c.x + nx * (r + 12), y: c.y + ny * (r + 12), r: 7, color: p.color, vx: nx * 10, vy: ny * 10, ejected: true });
-  }
+function feed(_p, _x, _y) {
+  // Pellet feeding is disabled along with normal food; viruses are the mass-farming mechanic.
 }
 function bucketKey(x, y) { return `${Math.floor(x / FOOD_BUCKET_SIZE)},${Math.floor(y / FOOD_BUCKET_SIZE)}`; }
 
@@ -342,69 +334,6 @@ function update() {
     }
   }
 
-  for (const f of food) if (f.ejected) {
-    f.x += f.vx || 0; f.y += f.vy || 0;
-    f.vx = (f.vx || 0) * 0.94; f.vy = (f.vy || 0) * 0.94;
-  }
-
-  // Spatial buckets avoid testing every cell against every food pellet.
-  const buckets = new Map();
-  for (let i = 0; i < food.length; i++) {
-    const f = food[i], key = bucketKey(f.x, f.y);
-    let bucket = buckets.get(key);
-    if (!bucket) buckets.set(key, bucket = []);
-    bucket.push(i);
-  }
-  const consumed = new Set();
-  // Ejected mass feeds nearby viruses; once a virus reaches its cap it buds a new one.
-  for (let fi=food.length-1;fi>=0;fi--) {
-    const f=food[fi];
-    if (!f.ejected) continue;
-    for (const v of viruses) {
-      const dx=f.x-v.x,dy=f.y-v.y;
-      if (dx*dx+dy*dy < (v.r+f.r)*(v.r+f.r)) {
-        v.mass += 8;
-        v.r = 34 + Math.sqrt(v.mass)*2.2;
-        consumed.add(fi);
-        if (v.mass >= VIRUS_MAX_MASS) {
-          const angle=rand(0,Math.PI*2),dist=v.r+28;
-          viruses.push(makeVirus(
-            Math.max(100,Math.min(WORLD.width-100,v.x+Math.cos(angle)*dist)),
-            Math.max(100,Math.min(WORLD.height-100,v.y+Math.sin(angle)*dist)),
-            VIRUS_MIN_MASS
-          ));
-          v.mass=VIRUS_MIN_MASS;
-          v.r=34+Math.sqrt(v.mass)*2.2;
-        }
-        break;
-      }
-    }
-  }
-  for (const p of players.values()) for (const c of p.cells) {
-    const reach = radius(c.mass) + 7;
-    const range = Math.ceil(reach / FOOD_BUCKET_SIZE);
-    const bx = Math.floor(c.x / FOOD_BUCKET_SIZE), by = Math.floor(c.y / FOOD_BUCKET_SIZE);
-    for (let ox = -range; ox <= range; ox++) for (let oy = -range; oy <= range; oy++) {
-      const bucket = buckets.get(`${bx + ox},${by + oy}`);
-      if (!bucket) continue;
-      for (const index of bucket) {
-        if (consumed.has(index)) continue;
-        const f = food[index], dx = c.x - f.x, dy = c.y - f.y;
-        if (dx * dx + dy * dy < (radius(c.mass) + f.r) ** 2) {
-          c.mass += f.ejected ? 12 : 1.5;
-          consumed.add(index);
-        }
-      }
-    }
-  }
-  if (consumed.size) {
-    const remaining = [];
-    for (let i = 0; i < food.length; i++) if (!consumed.has(i)) remaining.push(food[i]);
-    food.length = 0;
-    food.push(...remaining);
-    for (let i = 0; i < consumed.size; i++) food.push(makeFood());
-  }
-
   // Virus contact bursts sufficiently large cells into a fan of smaller cells.
   for (const p of players.values()) {
     for (const c of [...p.cells]) {
@@ -528,34 +457,11 @@ function update() {
     cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
-  // Index food once, then query nearby buckets for each player instead of scanning all food.
-  const networkFoodBuckets = new Map();
-  for (const f of food) {
-    const key = bucketKey(f.x, f.y);
-    let bucket = networkFoodBuckets.get(key);
-    if (!bucket) networkFoodBuckets.set(key, bucket = []);
-    bucket.push(f);
-  }
-  const networkRange = Math.ceil(2600 / FOOD_BUCKET_SIZE);
   for (const p of list) {
     if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
     if (p.isTwin) continue;
     const cameraCells = p.cells.length ? p.cells : [{ x: WORLD.width/2, y: WORLD.height/2 }];
-    const candidateFood = new Set();
-    for (const c of cameraCells) {
-      const bx = Math.floor(c.x / FOOD_BUCKET_SIZE), by = Math.floor(c.y / FOOD_BUCKET_SIZE);
-      for (let ox=-networkRange; ox<=networkRange; ox++) for (let oy=-networkRange; oy<=networkRange; oy++) {
-        const bucket = networkFoodBuckets.get((bx+ox) + "," + (by+oy));
-        if (bucket) for (const f of bucket) candidateFood.add(f);
-      }
-    }
     const visibleFood = [];
-    for (const f of candidateFood) {
-      for (const c of cameraCells) {
-        const dx=f.x-c.x, dy=f.y-c.y;
-        if (dx*dx+dy*dy < 2600*2600) { visibleFood.push(f); break; }
-      }
-    }
     // Send the full small virus set so camera zoom/viewport changes never hide
     // viruses because of a stale server-side visibility radius.
     const visibleViruses=virusSnapshot;
