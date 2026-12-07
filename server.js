@@ -56,6 +56,18 @@ function spawnPlayer(ws, name) {
   players.set(id, player);
   return player;
 }
+function spawnAgnozia(owner) {
+  const angle = rand(0, Math.PI * 2);
+  const bot = {
+    id: crypto.randomUUID(), ws: null, name: "Agnozia",
+    color: "#b58cff", isBot: true, ownerId: owner.id,
+    cells: [spawnCell(owner.cells[0].x + Math.cos(angle) * 180, owner.cells[0].y + Math.sin(angle) * 180, 20000)],
+    score: 20000, lastSplit: 0, lastFeed: 0, lastMove: 0,
+    brainAt: 0, mode: "follow", transferCooldown: 0
+  };
+  players.set(bot.id, bot);
+  return bot;
+}
 function radius(mass) { return Math.sqrt(mass) * 4.1; }
 function makeVirus(x = rand(250, WORLD.width - 250), y = rand(250, WORLD.height - 250), mass = VIRUS_MIN_MASS) {
   return { id: crypto.randomUUID(), x, y, mass, r: 34 + Math.sqrt(mass) * 2.2, spikes: 16 };
@@ -142,6 +154,67 @@ function feed(p, x, y) {
 }
 function bucketKey(x, y) { return `${Math.floor(x / FOOD_BUCKET_SIZE)},${Math.floor(y / FOOD_BUCKET_SIZE)}`; }
 
+function runAgnoziaBrain(bot, now) {
+  const owner = players.get(bot.ownerId);
+  if (!owner || owner.isBot || !owner.cells.length) return;
+  if (now - bot.brainAt < 90) return;
+  bot.brainAt = now;
+
+  const ownerCells = owner.cells;
+  const largestOwner = ownerCells.reduce((a,b) => a.mass > b.mass ? a : b);
+  const smallestOwner = ownerCells
+    .filter(c => c.mass >= 36 && c.mass < largestOwner.mass * 0.48)
+    .sort((a,b) => a.mass - b.mass)[0];
+  const botCell = bot.cells.reduce((a,b) => a.mass > b.mass ? a : b);
+  const returnCell = bot.cells.find(c => c.returnToOwner);
+  const pending = bot.cells.find(c => c.pendingReturn);
+
+  // Return a controlled half-split only when the owner's largest cell can eat it.
+  if (pending && now > bot.transferCooldown) {
+    const childMass = pending.mass / 2;
+    if (largestOwner.mass > childMass * 1.2 && bot.cells.length < MAX_CELLS) {
+      pending.mass = childMass;
+      const dx = largestOwner.x - pending.x, dy = largestOwner.y - pending.y;
+      const len = Math.hypot(dx,dy) || 1;
+      const child = spawnCell(pending.x + dx/len * radius(childMass) * 1.45,
+        pending.y + dy/len * radius(childMass) * 1.45, childMass);
+      child.launchVx = dx/len * PHYSICS.splitLaunchSpeed;
+      child.launchVy = dy/len * PHYSICS.splitLaunchSpeed;
+      child.targetX = largestOwner.x; child.targetY = largestOwner.y;
+      child.returnToOwner = true;
+      bot.cells.push(child);
+      pending.pendingReturn = false;
+      bot.transferCooldown = now + 1800;
+      bot.mode = "return";
+    } else {
+      pending.targetX = largestOwner.x;
+      pending.targetY = largestOwner.y;
+    }
+  }
+
+  if (returnCell) {
+    returnCell.targetX = largestOwner.x;
+    returnCell.targetY = largestOwner.y;
+    bot.mode = "return";
+  } else if (smallestOwner && now > bot.transferCooldown) {
+    // Stay close to the user's smallest split piece, approaching from its movement side.
+    const vx = smallestOwner.vx + smallestOwner.launchVx;
+    const vy = smallestOwner.vy + smallestOwner.launchVy;
+    const len = Math.hypot(vx,vy) || 1;
+    const offset = radius(smallestOwner.mass) + radius(botCell.mass) * 0.58;
+    botCell.targetX = Math.max(0, Math.min(WORLD.width, smallestOwner.x - vx/len * offset));
+    botCell.targetY = Math.max(0, Math.min(WORLD.height, smallestOwner.y - vy/len * offset));
+    bot.mode = "setup";
+  } else {
+    // Formation follow: keep Agnozia near the owner's main mass without stacking.
+    const dx = botCell.x - largestOwner.x, dy = botCell.y - largestOwner.y;
+    const len = Math.hypot(dx,dy) || 1;
+    botCell.targetX = largestOwner.x + dx/len * 230;
+    botCell.targetY = largestOwner.y + dy/len * 230;
+    bot.mode = "follow";
+  }
+}
+
 wss.on("connection", ws => {
   let player = null;
   ws.on("message", raw => {
@@ -149,6 +222,7 @@ wss.on("connection", ws => {
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (msg.type === "join" && !player) {
       player = spawnPlayer(ws, msg.name);
+      spawnAgnozia(player);
       send(ws, JSON.stringify({ type: "welcome", id: player.id, world: WORLD, maxCells: MAX_CELLS }));
       return;
     }
@@ -166,12 +240,18 @@ wss.on("connection", ws => {
     } else if (msg.type === "split") split(player, Number(msg.x) || 1, Number(msg.y) || 0, !!msg.all);
     else if (msg.type === "feed") feed(player, Number(msg.x) || 1, Number(msg.y) || 0);
   });
-  ws.on("close", () => { if (player) players.delete(player.id); });
-  ws.on("error", () => { if (player) players.delete(player.id); });
+  const removeOwner = () => {
+    if (!player) return;
+    players.delete(player.id);
+    for (const [id, q] of players) if (q.isBot && q.ownerId === player.id) players.delete(id);
+  };
+  ws.on("close", removeOwner);
+  ws.on("error", removeOwner);
 });
 
 function update() {
   const now = Date.now();
+  for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
     for (const c of p.cells) {
       const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
@@ -318,6 +398,34 @@ function update() {
               b.cell.x += dx / distance * push;
               b.cell.y += dy / distance * push;
             }
+          } else if ((a.owner.isBot && a.owner.ownerId === b.owner.id) || (b.owner.isBot && b.owner.ownerId === a.owner.id)) {
+            const botEntry = a.owner.isBot ? a : b;
+            const humanEntry = a.owner.isBot ? b : a;
+            const botCell = botEntry.cell, humanCell = humanEntry.cell;
+            const humanLargest = humanEntry.owner.cells.reduce((x,y) => x.mass > y.mass ? x : y);
+            const ar = radius(botCell.mass), br = radius(humanCell.mass);
+            const overlap = ar + br - Math.sqrt(distanceSq);
+            if (overlap > 0 && botCell.returnToOwner && humanCell.mass > botCell.mass * 1.18 &&
+                distanceSq < (br - ar * 0.25) ** 2) {
+              humanCell.mass += botCell.mass * 0.9;
+              dead.add(botCell);
+              botCell.returnToOwner = false;
+            } else if (overlap > 0 && !botCell.returnToOwner &&
+                humanCell.mass < humanLargest.mass * 0.48 &&
+                botCell.mass > humanCell.mass * 1.18 &&
+                distanceSq < (ar - br * 0.25) ** 2) {
+              botCell.mass += humanCell.mass * 0.9;
+              botCell.pendingReturn = true;
+              dead.add(humanCell);
+              botEntry.owner.transferCooldown = now + 900;
+            } else if (overlap > 0) {
+              const distance = Math.sqrt(distanceSq) || 0.01;
+              const push = overlap * 0.08;
+              botCell.x -= (humanCell.x - botCell.x) / distance * push;
+              botCell.y -= (humanCell.y - botCell.y) / distance * push;
+              humanCell.x += (humanCell.x - botCell.x) / distance * push;
+              humanCell.y += (humanCell.y - botCell.y) / distance * push;
+            }
           } else {
             const ar = radius(a.cell.mass), br = radius(b.cell.mass);
             if (a.cell.mass > b.cell.mass * 1.18 && distanceSq < (ar - br * 0.25) ** 2) {
@@ -345,11 +453,12 @@ function update() {
   // Serialize the shared player snapshot once per tick instead of once per client.
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
+    isBot:!!q.isBot, ownerId:q.ownerId || null,
     cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
   const virusSnapshot=viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}));
   for (const p of list) {
-    if (p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
+    if (!p.ws || p.ws.readyState !== WebSocket.OPEN || p.ws.bufferedAmount > 512 * 1024) continue;
     const c = p.cells[0] || { x: WORLD.width/2, y: WORLD.height/2 };
     const visibleFood = food.filter(f => {
       const dx=f.x-c.x, dy=f.y-c.y;
