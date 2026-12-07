@@ -18,7 +18,7 @@ const PHYSICS = {
   splitLaunchSpeed: 32,
   splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
-  mergeDelayMs: 4000,
+  mergeDelayMs: 10000,
   minimumSplitMass: 36
 };
 
@@ -454,7 +454,7 @@ function update() {
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
-            const mergeReady = a.owner.regrouping || now - Math.max(a.cell.born, b.cell.born) >= PHYSICS.mergeDelayMs;
+            const mergeReady = now - Math.max(a.cell.born, b.cell.born) >= PHYSICS.mergeDelayMs;
             if (mergeReady) {
               // Keep the existing slow approach, but merge on the first
               // server collision tick where eligible cells overlap.
@@ -497,11 +497,11 @@ function update() {
             }
           } else {
             const ar = radius(a.cell.mass), br = radius(b.cell.mass);
-            if (a.cell.mass > b.cell.mass * 1.18 && distanceSq < (ar - br * 0.25) ** 2) {
-              a.cell.mass += b.cell.mass * 0.9;
+            if (a.cell.mass > b.cell.mass * 1.10 && distanceSq < (ar - br * 0.15) ** 2) {
+              a.cell.mass += b.cell.mass;
               dead.add(b.cell);
-            } else if (b.cell.mass > a.cell.mass * 1.18 && distanceSq < (br - ar * 0.25) ** 2) {
-              b.cell.mass += a.cell.mass * 0.9;
+            } else if (b.cell.mass > a.cell.mass * 1.10 && distanceSq < (br - ar * 0.15) ** 2) {
+              b.cell.mass += a.cell.mass;
               dead.add(a.cell);
               break;
             }
