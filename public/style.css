@@ -36,3 +36,10 @@ canvas{position:absolute;inset:0;display:block;width:100%;height:100%;background
  #actionButtons #split{width:52px;height:52px}
  #hint{display:none}
 }
+
+/* Zoom controls stay on the joystick side, above the movement pad. */
+#zoomButtons{position:absolute;right:calc(var(--safe-right) + clamp(24px,7vw,46px));bottom:calc(var(--safe-bottom) + clamp(16px,4vh,30px) + clamp(108px,25vw,138px) + 16px);display:flex;flex-direction:column;gap:7px;pointer-events:auto}
+#zoomButtons button{width:38px;height:38px;border-radius:12px;border:1px solid #ffffff70;background:#142941eF;color:#fff;font-size:25px;line-height:1;font-weight:700;box-shadow:0 3px 12px #0006;touch-action:none;-webkit-tap-highlight-color:transparent}
+#zoomButtons button:active,#zoomButtons button.pressed{transform:scale(.92);filter:brightness(1.4)}
+@media(orientation:landscape){#zoomButtons{right:calc(var(--safe-right) + 52px);bottom:calc(var(--safe-bottom) + 14px + clamp(100px,20vh,142px) + 12px)}}
+@media(max-height:430px) and (orientation:landscape){#zoomButtons{right:calc(var(--safe-right) + 38px);bottom:calc(var(--safe-bottom) + 8px + 94px + 8px)}#zoomButtons button{width:32px;height:32px;font-size:21px}}
