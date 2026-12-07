@@ -174,4 +174,4 @@ function update() {
 }
 setInterval(update, 1000 / TICK_RATE);
 
-server.listen(PORT, () => console.log(`Gota Mobile server listening on ${PORT}`));
+server.listen(PORT, "0.0.0.0", () => console.log(`Gota Mobile server listening on ${PORT}`));
