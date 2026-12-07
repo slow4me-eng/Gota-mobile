@@ -31,7 +31,7 @@ function makeFood() {
 while (food.length < FOOD_COUNT) food.push(makeFood());
 
 function spawnCell(x, y, mass = 1000) {
-  return { x, y, mass, vx: 0, vy: 0, targetX: x, targetY: y, born: Date.now() };
+  return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, targetX: x, targetY: y, born: Date.now() };
 }
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
@@ -282,39 +282,14 @@ function update() {
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
-            if (now - Math.max(a.cell.born, b.cell.born) > 9000) {
-              // Once recombination is allowed, ease the pair together over 2.4s.
-              // Transfer mass gradually as the cells converge so the merge is visible.
-              const duration = 2400;
-              if (!a.cell.mergeStarted || !b.cell.mergeStarted) {
-                a.cell.mergeStarted = b.cell.mergeStarted = now;
-                a.cell.mergeMass = b.cell.mass;
-                a.cell.mergeTransferred = 0;
-              }
-              const progress = Math.min(1, (now - Math.max(a.cell.mergeStarted, b.cell.mergeStarted)) / duration);
-              const eased = progress * progress * (3 - 2 * progress);
-              const distance = Math.sqrt(distanceSq) || 0.01;
-              const centerX = (a.cell.x * a.cell.mass + b.cell.x * b.cell.mass) / (a.cell.mass + b.cell.mass);
-              const centerY = (a.cell.y * a.cell.mass + b.cell.y * b.cell.mass) / (a.cell.mass + b.cell.mass);
-              const pull = 0.045 + eased * 0.13;
-              a.cell.x += (centerX - a.cell.x) * pull;
-              a.cell.y += (centerY - a.cell.y) * pull;
-              b.cell.x += (centerX - b.cell.x) * pull;
-              b.cell.y += (centerY - b.cell.y) * pull;
-              const desiredTransfer = (a.cell.mergeMass || 0) * eased;
-              const transfer = Math.max(0, desiredTransfer - (a.cell.mergeTransferred || 0));
-              a.cell.mass += transfer;
-              b.cell.mass = Math.max(0.01, b.cell.mass - transfer);
-              a.cell.mergeTransferred = desiredTransfer;
-              if (progress >= 1) {
-                a.cell.mass += b.cell.mass;
-                dead.add(b.cell);
-              }
+            const mergeReady = now - Math.max(a.cell.born, b.cell.born) >= 9000;
+            if (mergeReady) {
+              // Keep the existing slow approach, but merge on the first
+              // server collision tick where eligible cells overlap.
+              a.cell.mass += b.cell.mass;
+              dead.add(b.cell);
             } else {
-              a.cell.mergeStarted = 0;
-              b.cell.mergeStarted = 0;
-              a.cell.mergeMass = 0;
-              a.cell.mergeTransferred = 0;
+              // Before the merge timer expires, gently keep the pieces apart.
               const distance = Math.sqrt(distanceSq) || 0.01;
               const push = overlap * 0.08;
               a.cell.x -= dx / distance * push;
