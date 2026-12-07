@@ -10,14 +10,13 @@ const PORT = process.env.PORT || 3000;
 // Tunable Gota-inspired physics. These are our own starting values, not
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
-  tickRate: 60,
-  // Per-tick values adjusted to preserve the existing movement scale at 60 Hz.
-  steeringAcceleration: 0.1167,
-  steeringDrag: 0.9592,
-  baseSpeed: 5.5,
+  tickRate: 30,
+  steeringAcceleration: 0.22,
+  steeringDrag: 0.92,
+  baseSpeed: 11,
   massSpeedExponent: 0.12,
-  splitLaunchSpeed: 16,
-  splitLaunchDrag: 0.9592,
+  splitLaunchSpeed: 32,
+  splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
   mergeDelayMs: 9000,
   minimumSplitMass: 36
@@ -32,7 +31,7 @@ const MAX_CELLS = 256;
 const VIRUS_COUNT = 4;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
-const MERGE_CHECK_MS = 33;
+const MERGE_CHECK_MS = 50;
 let lastMergeCheck = 0;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
@@ -269,13 +268,20 @@ wss.on("connection", ws => {
       send(ws, JSON.stringify({ type: "splitrun", enabled: player.splitrunEnabled }));
     } else if (msg.type === "move") {
       const now = Date.now();
-      if (now - player.lastMove < 15) return;
+      if (now - player.lastMove < 30) return;
       player.lastMove = now;
-      const x = Number(msg.x), y = Number(msg.y);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (msg.stop) {
+        player.moving = false;
+        for (const c of player.cells) { c.targetX = c.x; c.targetY = c.y; c.vx = 0; c.vy = 0; }
+        return;
+      }
+      const dx = Number(msg.dx), dy = Number(msg.dy);
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      player.moving = Math.hypot(dx,dy) > 0.05;
+      if (!player.moving) return;
       for (const c of player.cells) {
-        c.targetX = Math.max(0, Math.min(WORLD.width, x));
-        c.targetY = Math.max(0, Math.min(WORLD.height, y));
+        c.targetX = Math.max(0, Math.min(WORLD.width, c.x + dx * 1200));
+        c.targetY = Math.max(0, Math.min(WORLD.height, c.y + dy * 1200));
       }
     } else if (msg.type === "split") split(player, Number(msg.x) || 1, Number(msg.y) || 0, !!msg.all);
     else if (msg.type === "feed") feed(player, Number(msg.x) || 1, Number(msg.y) || 0);
