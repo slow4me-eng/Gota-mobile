@@ -28,7 +28,7 @@ const players = new Map();
 const food = [];
 const viruses = [];
 const MAX_CELLS = 256;
-const VIRUS_COUNT = 38;
+const VIRUS_COUNT = 4;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
 const MERGE_CHECK_MS = 50;
@@ -72,6 +72,16 @@ function radius(mass) { return Math.sqrt(mass) * 4.1; }
 function makeVirus(x = rand(250, WORLD.width - 250), y = rand(250, WORLD.height - 250), mass = VIRUS_MIN_MASS) {
   return { id: crypto.randomUUID(), x, y, mass, r: 34 + Math.sqrt(mass) * 2.2, spikes: 16 };
 }
+function relocateVirus(v, awayX = v.x, awayY = v.y) {
+  let x, y, tries = 0;
+  do {
+    x = rand(350, WORLD.width - 350);
+    y = rand(350, WORLD.height - 350);
+    tries++;
+  } while (tries < 30 && Math.hypot(x-awayX,y-awayY) < 2800);
+  v.x = x; v.y = y; v.mass = VIRUS_MIN_MASS;
+  v.r = 34 + Math.sqrt(v.mass) * 2.2;
+}
 // Seed a visible spread of viruses across the playable map at startup.
 while (viruses.length < VIRUS_COUNT) viruses.push(makeVirus());
 function burstCell(player, cell, virus) {
@@ -81,6 +91,7 @@ function burstCell(player, cell, virus) {
   const available = MAX_CELLS - player.cells.length + 1;
   const pieces = Math.min(16, available, Math.max(2, Math.floor(cell.mass / 65)));
   if (pieces < 2) return;
+  relocateVirus(virus, cell.x, cell.y);
   player.cells.splice(index, 1);
   const baseAngle = Math.atan2(cell.y - virus.y, cell.x - virus.x);
   const pieceMass = total / pieces;
@@ -162,10 +173,20 @@ function runAgnoziaBrain(bot, now) {
 
   const ownerCells = owner.cells;
   const largestOwner = ownerCells.reduce((a,b) => a.mass > b.mass ? a : b);
+  const botCell = bot.cells.reduce((a,b) => a.mass > b.mass ? a : b);
+  if (!owner.splitrunEnabled) {
+    const tx = owner.cells.reduce((a,b) => a.mass > b.mass ? a : b).targetX;
+    const ty = owner.cells.reduce((a,b) => a.mass > b.mass ? a : b).targetY;
+    const dx = botCell.x - largestOwner.x, dy = botCell.y - largestOwner.y;
+    const len = Math.hypot(dx,dy) || 1;
+    botCell.targetX = Math.max(0,Math.min(WORLD.width,tx + dx/len*240));
+    botCell.targetY = Math.max(0,Math.min(WORLD.height,ty + dy/len*240));
+    bot.mode = "follow";
+    return;
+  }
   const smallestOwner = ownerCells
     .filter(c => c.mass >= 36 && c.mass < largestOwner.mass * 0.48)
     .sort((a,b) => a.mass - b.mass)[0];
-  const botCell = bot.cells.reduce((a,b) => a.mass > b.mass ? a : b);
   const returnCell = bot.cells.find(c => c.returnToOwner);
   const pending = bot.cells.find(c => c.pendingReturn);
 
@@ -227,7 +248,10 @@ wss.on("connection", ws => {
       return;
     }
     if (!player) return;
-    if (msg.type === "move") {
+    if (msg.type === "splitrun") {
+      player.splitrunEnabled = !!msg.enabled;
+      send(ws, JSON.stringify({ type: "splitrun", enabled: player.splitrunEnabled }));
+    } else if (msg.type === "move") {
       const now = Date.now();
       if (now - player.lastMove < 30) return;
       player.lastMove = now;
