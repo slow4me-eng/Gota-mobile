@@ -8,7 +8,7 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ server, perMessageDeflate: false, maxPayload: 16 * 1024 });
 const PORT = process.env.PORT || 3000;
 const WORLD = { width: 9000, height: 9000 };
-const TICK_RATE = 20;
+const TICK_RATE = PHYSICS.tickRate;
 const players = new Map();
 const food = [];
 const viruses = [];
@@ -21,6 +21,21 @@ let lastMergeCheck = 0;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
 
+// Tunable Gota-inspired physics. These are our own starting values, not
+// claimed copies of Gota's unpublished server constants.
+const PHYSICS = {
+  tickRate: 30,
+  steeringAcceleration: 0.14,
+  steeringDrag: 0.86,
+  baseSpeed: 9.2,
+  massSpeedExponent: 0.15,
+  splitLaunchSpeed: 30,
+  splitLaunchDrag: 0.94,
+  splitInputCooldownMs: 25,
+  mergeDelayMs: 9000,
+  minimumSplitMass: 36
+};
+
 app.use(express.static("public", { etag: true, maxAge: "1h" }));
 app.get("/health", (_req, res) => res.json({ ok: true, players: players.size }));
 
@@ -31,7 +46,7 @@ function makeFood() {
 while (food.length < FOOD_COUNT) food.push(makeFood());
 
 function spawnCell(x, y, mass = 1000) {
-  return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, targetX: x, targetY: y, born: Date.now() };
+  return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, launchVx: 0, launchVy: 0, targetX: x, targetY: y, born: Date.now() };
 }
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
@@ -60,8 +75,8 @@ function burstCell(player, cell, virus) {
     const angle = baseAngle + (Math.PI * 2 * i / pieces);
     const distance = virus.r + radius(pieceMass) * 0.8;
     const c = spawnCell(cell.x + Math.cos(angle)*distance, cell.y + Math.sin(angle)*distance, pieceMass);
-    c.vx = Math.cos(angle) * 18;
-    c.vy = Math.sin(angle) * 18;
+    c.launchVx = Math.cos(angle) * PHYSICS.splitLaunchSpeed * 0.9;
+    c.launchVy = Math.sin(angle) * PHYSICS.splitLaunchSpeed * 0.9;
     c.targetX = c.x + Math.cos(angle) * 500;
     c.targetY = c.y + Math.sin(angle) * 500;
     player.cells.push(c);
@@ -75,15 +90,15 @@ function split(p, x, y, all = false) {
   const now = Date.now();
   // Gota-style split input acts on every eligible cell, not only the largest.
   // Rapid repeated inputs create the classic 2x -> 4x -> 8x -> 16x trick split.
-  if (now - p.lastSplit < 20 || p.cells.length >= MAX_CELLS) return;
+  if (now - p.lastSplit < PHYSICS.splitInputCooldownMs || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
   const dx = Number.isFinite(x) ? x : 1, dy = Number.isFinite(y) ? y : 0;
   const len = Math.hypot(dx, dy) || 1, nx = dx / len, ny = dy / len;
-  const eligible = p.cells.filter(c => c.mass >= 36);
+  const eligible = p.cells.filter(c => c.mass >= PHYSICS.minimumSplitMass);
   if (!eligible.length) return;
   for (const c of eligible) {
     if (p.cells.length >= MAX_CELLS) break;
-    if (!p.cells.includes(c) || c.mass < 36) continue;
+    if (!p.cells.includes(c) || c.mass < PHYSICS.minimumSplitMass) continue;
     const half = c.mass / 2;
     c.mass = half;
     const child = spawnCell(
@@ -91,8 +106,8 @@ function split(p, x, y, all = false) {
       c.y + ny * radius(half) * 1.55,
       half
     );
-    child.vx = nx * 21;
-    child.vy = ny * 21;
+    child.launchVx = nx * PHYSICS.splitLaunchSpeed;
+    child.launchVy = ny * PHYSICS.splitLaunchSpeed;
     child.targetX = c.targetX;
     child.targetY = c.targetY;
     p.cells.push(child);
@@ -106,7 +121,7 @@ function split(p, x, y, all = false) {
       const half = largest.mass / 2;
       largest.mass = half;
       const child = spawnCell(largest.x + nx * radius(half) * 0.9, largest.y + ny * radius(half) * 0.9, half);
-      child.vx = nx * 13; child.vy = ny * 13;
+      child.launchVx = nx * PHYSICS.splitLaunchSpeed * 0.82; child.launchVy = ny * PHYSICS.splitLaunchSpeed * 0.82;
       child.targetX = largest.targetX; child.targetY = largest.targetY;
       p.cells.push(child);
     }
@@ -159,12 +174,17 @@ function update() {
   for (const p of players.values()) {
     for (const c of p.cells) {
       const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
-      const speed = Math.max(2.2, 8.5 / Math.pow(c.mass / 100, 0.13));
-      c.vx += (dx / d * speed - c.vx) * 0.12;
-      c.vy += (dy / d * speed - c.vy) * 0.12;
-      c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx));
-      c.y = Math.max(radius(c.mass), Math.min(WORLD.height - radius(c.mass), c.y + c.vy));
-      c.vx *= 0.88; c.vy *= 0.88;
+      const speed = Math.max(2.4, PHYSICS.baseSpeed / Math.pow(Math.max(1, c.mass) / 100, PHYSICS.massSpeedExponent));
+      c.vx += (dx / d * speed - c.vx) * PHYSICS.steeringAcceleration;
+      c.vy += (dy / d * speed - c.vy) * PHYSICS.steeringAcceleration;
+      // Split launch is independent from steering so the normal follow force
+      // cannot cancel the attack impulse immediately.
+      c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx + c.launchVx));
+      c.y = Math.max(radius(c.mass), Math.min(WORLD.height - radius(c.mass), c.y + c.vy + c.launchVy));
+      c.vx *= PHYSICS.steeringDrag; c.vy *= PHYSICS.steeringDrag;
+      c.launchVx *= PHYSICS.splitLaunchDrag; c.launchVy *= PHYSICS.splitLaunchDrag;
+      if (Math.abs(c.launchVx) < 0.04) c.launchVx = 0;
+      if (Math.abs(c.launchVy) < 0.04) c.launchVy = 0;
     }
   }
 
@@ -282,7 +302,7 @@ function update() {
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
-            const mergeReady = now - Math.max(a.cell.born, b.cell.born) >= 9000;
+            const mergeReady = now - Math.max(a.cell.born, b.cell.born) >= PHYSICS.mergeDelayMs;
             if (mergeReady) {
               // Keep the existing slow approach, but merge on the first
               // server collision tick where eligible cells overlap.
