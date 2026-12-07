@@ -185,7 +185,7 @@ function runAgnoziaBrain(bot, now) {
     return;
   }
   const smallestOwner = ownerCells
-    .filter(c => c.mass >= 36 && c.mass < largestOwner.mass * 0.48)
+    .filter(c => c.mass >= 36 && c.mass <= largestOwner.mass * 1.05 && botCell.mass > c.mass * 1.18)
     .sort((a,b) => a.mass - b.mass)[0];
   const returnCell = bot.cells.find(c => c.returnToOwner);
   const pending = bot.cells.find(c => c.pendingReturn);
@@ -450,7 +450,7 @@ function update() {
               dead.add(botCell);
               botCell.returnToOwner = false;
             } else if (overlap > 0 && !botCell.returnToOwner &&
-                humanCell.mass < humanLargest.mass * 0.48 &&
+                humanCell.mass <= humanLargest.mass * 1.05 &&
                 botCell.mass > humanCell.mass * 1.18 &&
                 distanceSq < (ar - br * 0.25) ** 2) {
               botCell.mass += humanCell.mass * 0.9;
