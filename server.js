@@ -11,14 +11,14 @@ const PORT = process.env.PORT || 3000;
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
   tickRate: 30,
-  steeringAcceleration: 0.22,
+  steeringAcceleration: 0.26,
   steeringDrag: 0.92,
-  baseSpeed: 11,
-  massSpeedExponent: 0.12,
+  baseSpeed: 12,
+  massSpeedExponent: 0.09,
   splitLaunchSpeed: 32,
   splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
-  mergeDelayMs: 6500,
+  mergeDelayMs: 4000,
   minimumSplitMass: 36
 };
 
@@ -31,7 +31,7 @@ const MAX_CELLS = 256;
 const VIRUS_COUNT = 4;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
-const MERGE_CHECK_MS = 50;
+const MERGE_CHECK_MS = 33;
 let lastMergeCheck = 0;
 const FOOD_COUNT = 900;
 const FOOD_BUCKET_SIZE = 160;
@@ -454,7 +454,7 @@ function update() {
           if (a.owner === b.owner) {
             const overlap = radius(a.cell.mass) + radius(b.cell.mass) - Math.sqrt(distanceSq);
             if (overlap <= 0) continue;
-            const mergeReady = now - Math.max(a.cell.born, b.cell.born) >= PHYSICS.mergeDelayMs;
+            const mergeReady = a.owner.regrouping || now - Math.max(a.cell.born, b.cell.born) >= PHYSICS.mergeDelayMs;
             if (mergeReady) {
               // Keep the existing slow approach, but merge on the first
               // server collision tick where eligible cells overlap.
@@ -463,7 +463,7 @@ function update() {
             } else {
               // Before the merge timer expires, gently keep the pieces apart.
               const distance = Math.sqrt(distanceSq) || 0.01;
-              const push = overlap * 0.08;
+              const push = overlap * (a.owner.regrouping ? 0 : 0.08);
               a.cell.x -= dx / distance * push;
               a.cell.y -= dy / distance * push;
               b.cell.x += dx / distance * push;
