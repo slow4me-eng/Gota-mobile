@@ -7,20 +7,6 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server, perMessageDeflate: false, maxPayload: 16 * 1024 });
 const PORT = process.env.PORT || 3000;
-const WORLD = { width: 9000, height: 9000 };
-const TICK_RATE = PHYSICS.tickRate;
-const players = new Map();
-const food = [];
-const viruses = [];
-const MAX_CELLS = 256;
-const VIRUS_COUNT = 38;
-const VIRUS_MAX_MASS = 150;
-const VIRUS_MIN_MASS = 100;
-const MERGE_CHECK_MS = 50;
-let lastMergeCheck = 0;
-const FOOD_COUNT = 900;
-const FOOD_BUCKET_SIZE = 160;
-
 // Tunable Gota-inspired physics. These are our own starting values, not
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
@@ -35,6 +21,21 @@ const PHYSICS = {
   mergeDelayMs: 9000,
   minimumSplitMass: 36
 };
+
+const WORLD = { width: 9000, height: 9000 };
+const TICK_RATE = PHYSICS.tickRate;
+const players = new Map();
+const food = [];
+const viruses = [];
+const MAX_CELLS = 256;
+const VIRUS_COUNT = 38;
+const VIRUS_MAX_MASS = 150;
+const VIRUS_MIN_MASS = 100;
+const MERGE_CHECK_MS = 50;
+let lastMergeCheck = 0;
+const FOOD_COUNT = 900;
+const FOOD_BUCKET_SIZE = 160;
+
 
 app.use(express.static("public", { etag: true, maxAge: "1h" }));
 app.get("/health", (_req, res) => res.json({ ok: true, players: players.size }));
