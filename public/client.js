@@ -4,7 +4,7 @@ const join = document.getElementById("join");
 const controls = document.getElementById("controls");
 const statusEl = document.getElementById("status");
 const scoreEl = document.getElementById("score");
-let ws, selfId = null, world = {width:9000,height:9000}, players = [], food = [], camera = {x:4500,y:4500,scale:1};
+let ws, selfId = null, world = {width:9000,height:9000}, players = [], food = [], viruses = [], camera = {x:4500,y:4500,scale:1};
 let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null, lastMoveSend = 0;
 let target = {x:4500,y:4500};
 let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio = 1;
@@ -44,6 +44,7 @@ function connect(name){
       players=currentPlayers;
       snapshotAt=performance.now();
       food=m.food;
+      viruses=m.viruses||[];
       const me=currentPlayers.find(p=>p.id===selfId);
       if(me) scoreEl.textContent="MASS "+me.score;
     }
@@ -162,6 +163,24 @@ function draw(){
     const p=screen(f.x,f.y),r=Math.max(1.5,f.r*camera.scale);
     if(p.x<-20||p.y<-20||p.x>w+20||p.y>h+20)continue;
     ctx.beginPath();ctx.fillStyle=f.color||"#65dfad";ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();
+  }
+  // Gota-style green viruses with a spiked silhouette and shaded core.
+  for(const v of viruses){
+    const q=screen(v.x,v.y),r=v.r*camera.scale;
+    if(q.x<-r-8||q.y<-r-8||q.x>w+r+8||q.y>h+r+8)continue;
+    ctx.beginPath();
+    for(let i=0;i<v.spikes*2;i++){
+      const a=i*Math.PI/v.spikes-Math.PI/2;
+      const rr=r*(i%2===0?1:0.82);
+      const x=q.x+Math.cos(a)*rr,y=q.y+Math.sin(a)*rr;
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.closePath();
+    const grad=ctx.createRadialGradient(q.x-r*.25,q.y-r*.3,r*.08,q.x,q.y,r);
+    grad.addColorStop(0,"#b7ff9a");grad.addColorStop(.55,"#42d65e");grad.addColorStop(1,"#087b36");
+    ctx.fillStyle=grad;ctx.fill();
+    ctx.lineWidth=Math.max(1.5,r*.08);ctx.strokeStyle="#baff9b";ctx.stroke();
+    ctx.beginPath();ctx.arc(q.x-r*.18,q.y-r*.2,r*.18,0,Math.PI*2);ctx.fillStyle="#e1ffd5aa";ctx.fill();
   }
   for(const p of renderPlayers)for(const c of p.cells){
     const q=screen(c.x,c.y),r=c.r*camera.scale;
