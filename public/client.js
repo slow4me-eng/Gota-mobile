@@ -12,8 +12,8 @@ let feedTimer = null, feedPointer = null;
 let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
 const snapshotBuffer = [];
-const SNAPSHOT_MS = 1000 / 60;
-const RENDER_DELAY_MS = 35;
+const SNAPSHOT_MS = 1000 / 30;
+const RENDER_DELAY_MS = 55;
 let lastFrameAt = 0;
 let cameraInitialized = false;
 
@@ -66,6 +66,7 @@ function send(type,extra={}){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.
 document.getElementById("play").addEventListener("click",()=>connect(document.getElementById("nickname").value.trim()||"Player"));
 
 const joy=document.getElementById("joystick"), stick=document.getElementById("stick");
+function sendMove(){ send("move",{dx:aim.x,dy:aim.y}); }
 function setJoy(e){
   const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
   let dx=e.clientX-cx,dy=e.clientY-cy;
@@ -75,10 +76,9 @@ function setJoy(e){
   const magnitude=Math.hypot(dx,dy);
   if(magnitude>max*.08) aim={x:dx/max,y:dy/max};
   joystickActive=true;
-  const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
-  if(cell)send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
+  sendMove();
 }
-function resetJoy(){joystickActive=false;joystickPointer=null;stick.style.transform="translate3d(0,0,0)"}
+function resetJoy(){joystickActive=false;joystickPointer=null;stick.style.transform="translate3d(0,0,0)";send("move",{stop:true});}
 joy.addEventListener("contextmenu",e=>e.preventDefault());
 joy.addEventListener("pointerdown",e=>{
   if(joystickPointer!==null)return;
@@ -175,9 +175,8 @@ function draw(){
     else {camera.x+=(centerX-camera.x)*smooth;camera.y+=(centerY-camera.y)*smooth;}
     camera.scale+=(desired-camera.scale)*(1-Math.pow(.0005,dt/1000));
   }
-  if(joystickActive&&now-lastMoveSend>16){
-    const me=players.find(p=>p.id===selfId),cell=me&&me.cells[0];
-    if(cell)send("move",{x:Math.max(0,Math.min(world.width,cell.x+aim.x*1200)),y:Math.max(0,Math.min(world.height,cell.y+aim.y*1200))});
+  if(joystickActive&&now-lastMoveSend>33){
+    sendMove();
     lastMoveSend=now;
   }
   const w=viewWidth,h=viewHeight;
@@ -200,6 +199,12 @@ function draw(){
     if(q.x<-r||q.y<-r||q.x>w+r||q.y>h+r)continue;
     ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fill();
     ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle="#ffffffbb";ctx.stroke();
+    if(p.id===selfId && r>9){
+      const angle=Math.atan2(aim.y,aim.x),len=Math.max(10,Math.min(30,r*.58));
+      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);
+      ctx.beginPath();ctx.moveTo(r*.18,0);ctx.lineTo(r*.18+len,-len*.22);ctx.lineTo(r*.18+len,len*.22);ctx.closePath();
+      ctx.fillStyle="#ffffffdd";ctx.fill();ctx.restore();
+    }
     if(r>13){
       ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
       ctx.font=`700 ${Math.max(10,Math.min(22,r*.28))}px system-ui`;
