@@ -135,9 +135,9 @@ function draw(){
   const renderPlayers=currentPlayers.map(p=>{
     const old=oldById.get(p.id);
     if(!old)return p;
-    const oldCells=new Map(old.cells.map((c,i)=>[i,c]));
-    return {...p,cells:p.cells.map((c,i)=>{
-      const before=oldCells.get(i);
+    const oldCells=new Map(old.cells.map(c=>[c.id,c]));
+    return {...p,cells:p.cells.map(c=>{
+      const before=oldCells.get(c.id);
       if(!before)return c;
       return {...c,x:before.x+(c.x-before.x)*alpha,y:before.y+(c.y-before.y)*alpha,r:before.r+(c.r-before.r)*alpha};
     })};
