@@ -160,9 +160,12 @@ function draw(){
   });
   const me=renderPlayers.find(p=>p.id===selfId);
   if(me&&me.cells.length){
+    // Include Agnozia in the camera bounds so the teammate stays in view.
+    const ally=renderPlayers.find(p=>p.isBot&&p.ownerId===selfId);
+    const cameraCells=ally&&ally.cells.length?[...me.cells,...ally.cells]:me.cells;
     // Center on the formation bounds so split children remain visible.
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-    for(const c of me.cells){minX=Math.min(minX,c.x-c.r);minY=Math.min(minY,c.y-c.r);maxX=Math.max(maxX,c.x+c.r);maxY=Math.max(maxY,c.y+c.r);}
+    for(const c of cameraCells){minX=Math.min(minX,c.x-c.r);minY=Math.min(minY,c.y-c.r);maxX=Math.max(maxX,c.x+c.r);maxY=Math.max(maxY,c.y+c.r);}
     const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
     const spanX=Math.max(1,maxX-minX),spanY=Math.max(1,maxY-minY);
     const fit=Math.min(viewWidth/(spanX+260),viewHeight/(spanY+300));
