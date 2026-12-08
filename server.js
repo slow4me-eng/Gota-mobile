@@ -46,7 +46,7 @@ function makeFood() {
 }
 // Normal food pellets are disabled. Players farm mass by popping viruses.
 
-function spawnCell(x, y, mass = 80000) {
+function spawnCell(x, y, mass = 64000) {
   return { id: crypto.randomUUID(), x, y, mass, vx: 0, vy: 0, launchVx: 0, launchVy: 0, targetX: x, targetY: y, born: Date.now() };
 }
 function spawnPlayer(ws, name) {
