@@ -290,12 +290,18 @@ wss.on("connection", ws => {
     } else if (msg.type === "move") {
       const now = Date.now();
       if (msg.stop) {
+        // Preserve the last travel-facing formation angle BEFORE clearing input.
+        if (controlled.moving && Math.hypot(controlled.moveX || 0, controlled.moveY || 0) > 0.1) {
+          const desired = Math.atan2(controlled.moveY, controlled.moveX) + Math.PI;
+          if (!Number.isFinite(controlled.formationAngle)) controlled.formationAngle = desired;
+          else {
+            const delta = Math.atan2(Math.sin(desired-controlled.formationAngle), Math.cos(desired-controlled.formationAngle));
+            controlled.formationAngle += delta * 0.35;
+          }
+        }
         controlled.moving = false;
         controlled.regrouping = true;
         controlled.moveX = 0; controlled.moveY = 0;
-        if (controlled.moving && Math.hypot(controlled.moveX || 0, controlled.moveY || 0) > 0.1) {
-          controlled.formationAngle = Math.atan2(controlled.moveY, controlled.moveX) + Math.PI;
-        }
         for (const c of controlled.cells) {
           c.launchVx = 0; c.launchVy = 0;
           c.vx = 0; c.vy = 0;
@@ -346,22 +352,27 @@ function update() {
     }
     const baseAngle = p.formationAngle;
     const anchorR = radius(anchor.mass);
-    const maxOtherR = others.reduce((m,c)=>Math.max(m,radius(c.mass)),0);
-    let ring=0, used=0;
-    let ringRadius=anchorR+maxOtherR*2.25;
-    let ringCapacity=others.length ? Math.max(6,Math.floor(2*Math.PI*ringRadius/(maxOtherR*2.5))) : 0;
-    for(const c of others){
-      if(used>=ringCapacity){
-        ring++;used=0;
-        ringRadius=anchorR+maxOtherR*(2.25+ring*2.5);
-        ringCapacity=Math.max(8,Math.floor(2*Math.PI*ringRadius/(maxOtherR*2.5)));
+    // Keep larger fragments nearest the anchor and use each ring's actual
+    // cell radii. This avoids tiny fragments inheriting huge spacing from
+    // the largest fragment and makes the formation compact at high cell counts.
+    const orderedOthers = others.slice().sort((a,b) => radius(b.mass)-radius(a.mass) || a.id.localeCompare(b.id));
+    let cursor = 0, ring = 0;
+    while (cursor < orderedOthers.length) {
+      const ringCells = orderedOthers.slice(cursor, cursor + (ring === 0 ? 10 : 18 + ring * 4));
+      const ringMaxR = ringCells.reduce((m,c) => Math.max(m,radius(c.mass)), 0);
+      const ringRadius = anchorR + ringMaxR * (2.05 + ring * 2.15);
+      const circumference = 2 * Math.PI * ringRadius;
+      const ringCapacity = Math.max(ringCells.length, Math.floor(circumference / Math.max(1, ringMaxR * 2.15)));
+      for (let i=0;i<ringCells.length;i++) {
+        const c = ringCells[i];
+        const angle = baseAngle + (2 * Math.PI * i / ringCells.length) + ring * 0.10;
+        const distance = anchorR + radius(c.mass) + ringMaxR * (0.85 + ring * 2.15);
+        const lead = p.moving ? 90 : 0;
+        c.targetX = Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),anchor.x+Math.cos(angle)*distance+dirX*lead));
+        c.targetY = Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),anchor.y+Math.sin(angle)*distance+dirY*lead));
       }
-      const angle=baseAngle+2*Math.PI*used/ringCapacity+ring*0.12;
-      const distance=anchorR+maxOtherR*2.25+ring*maxOtherR*2.5;
-      const lead=p.moving?120:0;
-      c.targetX=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),anchor.x+Math.cos(angle)*distance+dirX*lead));
-      c.targetY=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),anchor.y+Math.sin(angle)*distance+dirY*lead));
-      used++;
+      cursor += ringCells.length;
+      ring++;
     }
     if(p.moving){
       anchor.targetX=Math.max(anchorR,Math.min(WORLD.width-anchorR,anchor.x+dirX*1200));
