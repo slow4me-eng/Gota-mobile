@@ -133,16 +133,25 @@ function send(ws, data) {
 function totalMass(p) { return p.cells.reduce((s, c) => s + c.mass, 0); }
 function split(p, x, y, all = false) {
   const now = Date.now();
-  if (all) {
-    if (now - p.lastSplit < PHYSICS.splitInputCooldownMs || p.cells.length >= MAX_CELLS) return;
-    p.lastSplit = now;
-    const len = Math.hypot(x, y) || 1;
-    p.maxSplitQueue = { x: (Number.isFinite(x) ? x : 1) / len, y: (Number.isFinite(y) ? y : 0) / len, waves: 8, nextAt: now };
-    return;
-  }
   if (now - p.lastSplit < PHYSICS.splitInputCooldownMs || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
-  performSplitWave(p, Number.isFinite(x) ? x : 1, Number.isFinite(y) ? y : 0, now);
+  const len = Math.hypot(x, y) || 1;
+  const nx = (Number.isFinite(x) ? x : 1) / len;
+  const ny = (Number.isFinite(y) ? y : 0) / len;
+
+  // MAX SPLIT is deliberately instant: perform split waves synchronously
+  // until the player reaches the 256-cell cap or no eligible cells remain.
+  if (all) {
+    while (p.cells.length < MAX_CELLS) {
+      const before = p.cells.length;
+      performSplitWave(p, nx, ny, now);
+      if (p.cells.length === before) break;
+    }
+    p.maxSplitQueue = null;
+    return;
+  }
+
+  performSplitWave(p, nx, ny, now);
 }
 function performSplitWave(p, x, y, now = Date.now()) {
   if (p.cells.length >= MAX_CELLS) return;
