@@ -339,7 +339,7 @@ function update() {
     for(const c of others){
       if(used>=ringCapacity){ring++;used=0;ringCapacity=Math.max(8,Math.floor(2*Math.PI*(anchorR+maxOtherR*(1.35+ring*2.4))/(maxOtherR*2.4)));}
       const angle=baseAngle+2*Math.PI*used/ringCapacity+ring*0.18;
-      const distance=anchorR+radius(c.mass)+maxOtherR*0.35+ring*maxOtherR*2.4;
+      const distance=anchorR+maxOtherR*1.35+ring*maxOtherR*2.4;
       const lead=p.moving?180:0;
       c.targetX=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),anchor.x+Math.cos(angle)*distance+dirX*lead));
       c.targetY=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),anchor.y+Math.sin(angle)*distance+dirY*lead));
