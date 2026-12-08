@@ -11,8 +11,8 @@ const PORT = process.env.PORT || 3000;
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
   tickRate: 30,
-  steeringAcceleration: 0.48,
-  steeringDrag: 0.82,
+  steeringAcceleration: 0.78,
+  steeringDrag: 0.68,
   baseSpeed: 12,
   massSpeedExponent: 0.09,
   splitLaunchSpeed: 32,
@@ -359,7 +359,7 @@ function update() {
       const desiredAngle = Math.atan2(dirY,dirX) + Math.PI;
       if (!Number.isFinite(p.formationAngle)) p.formationAngle = desiredAngle;
       const angleDelta = Math.atan2(Math.sin(desiredAngle-p.formationAngle),Math.cos(desiredAngle-p.formationAngle));
-      p.formationAngle += angleDelta * 0.34;
+      p.formationAngle += angleDelta * 0.72;
     } else if (!Number.isFinite(p.formationAngle)) {
       p.formationAngle = 0;
     }
@@ -407,7 +407,7 @@ function update() {
       c.x=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),c.x+c.vx+c.launchVx));
       c.y=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),c.y+c.vy+c.launchVy));
       c.vx*=regrouping?0.78:PHYSICS.steeringDrag;c.vy*=regrouping?0.78:PHYSICS.steeringDrag;
-      c.launchVx*=p.moving?0.68:PHYSICS.splitLaunchDrag;c.launchVy*=p.moving?0.68:PHYSICS.splitLaunchDrag;
+      c.launchVx*=p.moving?0.42:PHYSICS.splitLaunchDrag;c.launchVy*=p.moving?0.42:PHYSICS.splitLaunchDrag;
       if(Math.abs(c.launchVx)<0.04)c.launchVx=0;
       if(Math.abs(c.launchVy)<0.04)c.launchVy=0;
     }
