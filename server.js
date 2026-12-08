@@ -280,6 +280,7 @@ wss.on("connection", ws => {
       if (msg.stop) {
         controlled.moving = false;
         controlled.regrouping = true;
+        controlled.moveX = 0; controlled.moveY = 0;
         for (const c of controlled.cells) { c.launchVx = 0; c.launchVy = 0; }
         return;
       }
@@ -287,13 +288,12 @@ wss.on("connection", ws => {
       controlled.lastMove = now;
       const dx = Number(msg.dx), dy = Number(msg.dy);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      controlled.moving = Math.hypot(dx,dy) > 0.05;
+      const magnitude = Math.hypot(dx,dy);
+      controlled.moving = magnitude > 0.05;
       controlled.regrouping = false;
+      controlled.moveX = controlled.moving ? dx / magnitude : 0;
+      controlled.moveY = controlled.moving ? dy / magnitude : 0;
       if (!controlled.moving) return;
-      for (const c of controlled.cells) {
-        c.targetX = Math.max(0, Math.min(WORLD.width, c.x + dx * 1200));
-        c.targetY = Math.max(0, Math.min(WORLD.height, c.y + dy * 1200));
-      }
     } else if (msg.type === "split") split(controlled, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0, !!msg.all);
     else if (msg.type === "feed") feed(controlled, Number.isFinite(Number(msg.x)) ? Number(msg.x) : 1, Number.isFinite(Number(msg.y)) ? Number(msg.y) : 0);
   });
@@ -313,21 +313,49 @@ function update() {
   const now = Date.now();
   for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
-    if (p.regrouping && p.cells.length > 1) {
+    if (p.cells.length > 1) {
+      // Cohesive Nebulous-inspired formation: every fragment follows a stable
+      // slot around the largest cell while the whole formation turns together.
       const anchor = p.cells.reduce((a,b) => a.mass > b.mass ? a : b);
-      const anchorRadius = radius(anchor.mass);
       const others = p.cells.filter(c => c !== anchor);
-      const largestOtherRadius = Math.max(...others.map(c => radius(c.mass)));
-      const ringRadius = anchorRadius + largestOtherRadius * Math.max(1.2, others.length * 1.15 / Math.PI);
-      const phase = Math.atan2(others[0].y - anchor.y, others[0].x - anchor.x);
-      anchor.targetX = anchor.x;
-      anchor.targetY = anchor.y;
-      others.forEach((c, i) => {
-        const angle = phase + (Math.PI * 2 * i / others.length);
-        const slotRadius = ringRadius + radius(c.mass) * 0.08;
-        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), anchor.x + Math.cos(angle) * slotRadius));
-        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), anchor.y + Math.sin(angle) * slotRadius));
-      });
+      const dirX = p.moving ? (p.moveX || 0) : 0;
+      const dirY = p.moving ? (p.moveY || 0) : 0;
+      const forward = Math.atan2(dirY, dirX);
+      const baseAngle = p.moving ? forward + Math.PI : Math.atan2(
+        others.reduce((sum,c)=>sum+c.y-anchor.y,0),
+        others.reduce((sum,c)=>sum+c.x-anchor.x,0)
+      );
+      const anchorR = radius(anchor.mass);
+      const maxOtherR = others.reduce((m,c)=>Math.max(m,radius(c.mass)),0);
+      // Pack fragments in close concentric rings; each slot has enough clearance
+      // for the two cell radii, with a small safety gap to prevent overlap.
+      let slot = 0;
+      let ring = 0;
+      let usedInRing = 0;
+      let ringCapacity = Math.max(6, Math.floor((2*Math.PI*(anchorR + maxOtherR*1.35))/(maxOtherR*2.15)));
+      for (const c of others) {
+        if (usedInRing >= ringCapacity) {
+          ring++;
+          usedInRing = 0;
+          ringCapacity = Math.max(8, Math.floor((2*Math.PI*(anchorR + maxOtherR*(1.35+ring*1.8)))/(maxOtherR*2.15)));
+        }
+        const angle = baseAngle + (Math.PI*2*usedInRing/ringCapacity) + ring*0.32;
+        const distance = anchorR + radius(c.mass) + maxOtherR*0.22 + ring*maxOtherR*1.95;
+        const formationX = anchor.x + Math.cos(angle)*distance;
+        const formationY = anchor.y + Math.sin(angle)*distance;
+        const lead = p.moving ? 260 : 0;
+        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), formationX + dirX*lead));
+        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), formationY + dirY*lead));
+        usedInRing++;
+        slot++;
+      }
+      if (p.regrouping) {
+        anchor.targetX = anchor.x;
+        anchor.targetY = anchor.y;
+      } else if (p.moving) {
+        anchor.targetX = Math.max(anchorR, Math.min(WORLD.width-anchorR, anchor.x + dirX*1200));
+        anchor.targetY = Math.max(anchorR, Math.min(WORLD.height-anchorR, anchor.y + dirY*1200));
+      }
     }
     for (const c of p.cells) {
       const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
