@@ -89,23 +89,41 @@ while (viruses.length < VIRUS_COUNT) viruses.push(makeVirus());
 function burstCell(player, cell, virus) {
   const index = player.cells.indexOf(cell);
   if (index < 0 || cell.mass < 120) return;
-  // Virus pops reward a 30% total-mass bonus for virus-based farming.
+
+  // Capture the virus position before relocating it. Using the relocated
+  // position reverses/randomizes the burst direction and breaks popsplit setups.
+  const virusX = virus.x, virusY = virus.y;
+  const baseAngle = Math.atan2(cell.y - virusY, cell.x - virusX);
+
+  // Keep the existing virus mass reward and cell cap.
   const total = cell.mass * 1.30;
   const available = MAX_CELLS - player.cells.length + 1;
   const pieces = Math.min(16, available, Math.max(2, Math.floor(cell.mass / 65)));
   if (pieces < 2) return;
+
   relocateVirus(virus, cell.x, cell.y);
   player.cells.splice(index, 1);
-  const baseAngle = Math.atan2(cell.y - virus.y, cell.x - virus.x);
   const pieceMass = total / pieces;
-  for (let i=0;i<pieces;i++) {
-    const angle = baseAngle + (Math.PI * 2 * i / pieces);
-    const distance = virus.r + radius(pieceMass) * 0.8;
-    const c = spawnCell(cell.x + Math.cos(angle)*distance, cell.y + Math.sin(angle)*distance, pieceMass);
-    c.launchVx = Math.cos(angle) * PHYSICS.splitLaunchSpeed * 0.9;
-    c.launchVy = Math.sin(angle) * PHYSICS.splitLaunchSpeed * 0.9;
-    c.targetX = c.x + Math.cos(angle) * 500;
-    c.targetY = c.y + Math.sin(angle) * 500;
+
+  // A virus pop is a directional fan, not a full circular explosion.
+  // This keeps the fragments grouped enough for an opponent's large cell
+  // to sweep through them after a successful popsplit.
+  const fanWidth = Math.PI * 0.78;
+  const spreadRadius = Math.max(24, radius(pieceMass) * 1.05);
+  for (let i = 0; i < pieces; i++) {
+    const t = pieces === 1 ? 0.5 : i / (pieces - 1);
+    const angle = baseAngle - fanWidth / 2 + fanWidth * t;
+    const distance = spreadRadius + (i % 3) * radius(pieceMass) * 0.12;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const c = spawnCell(
+      Math.max(radius(pieceMass), Math.min(WORLD.width - radius(pieceMass), cell.x + dx * distance)),
+      Math.max(radius(pieceMass), Math.min(WORLD.height - radius(pieceMass), cell.y + dy * distance)),
+      pieceMass
+    );
+    c.launchVx = dx * PHYSICS.splitLaunchSpeed * 0.9;
+    c.launchVy = dy * PHYSICS.splitLaunchSpeed * 0.9;
+    c.targetX = c.x + dx * 500;
+    c.targetY = c.y + dy * 500;
     player.cells.push(c);
   }
 }
