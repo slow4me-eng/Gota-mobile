@@ -82,7 +82,7 @@ function setJoy(e){
   if(d>max){dx=dx/d*max;dy=dy/d*max}
   stick.style.transform=`translate3d(${dx}px,${dy}px,0)`;
   const magnitude=Math.hypot(dx,dy);
-  if(magnitude>max*.08) aim={x:dx/max,y:dy/max};
+  if(magnitude>1) aim={x:dx/magnitude,y:dy/magnitude};
   joystickActive=true;
   sendMove();
 }
