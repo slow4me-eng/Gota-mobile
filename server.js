@@ -19,7 +19,9 @@ const PHYSICS = {
   splitLaunchDrag: 0.92,
   splitInputCooldownMs: 25,
   mergeDelayMs: 10000,
-  minimumSplitMass: 36
+  minimumSplitMass: 36,
+  ejectMass: 16,
+  feedCooldownMs: 100
 };
 
 const WORLD = { width: 18000, height: 18000 };
@@ -154,8 +156,18 @@ function split(p, x, y, all = false) {
     }
   }
 }
-function feed(_p, _x, _y) {
-  // Pellet feeding is disabled along with normal food; viruses are the mass-farming mechanic.
+function feed(p, x, y) {
+  const now = Date.now();
+  if (now - p.lastFeed < PHYSICS.feedCooldownMs || food.length >= 1800) return;
+  const dx = Number.isFinite(x) ? x : 1, dy = Number.isFinite(y) ? y : 0;
+  const len = Math.hypot(dx, dy) || 1, nx = dx / len, ny = dy / len;
+  const cell = p.cells.filter(c => c.mass > PHYSICS.ejectMass + 80).sort((a,b) => b.mass-a.mass)[0];
+  if (!cell) return;
+  p.lastFeed = now;
+  cell.mass -= PHYSICS.ejectMass;
+  const r = radius(PHYSICS.ejectMass);
+  food.push({ id:crypto.randomUUID(), x:cell.x+nx*(radius(cell.mass)+r+5), y:cell.y+ny*(radius(cell.mass)+r+5),
+    vx:nx*17, vy:ny*17, r, mass:PHYSICS.ejectMass, color:"#b9f5ff", born:now, ownerId:p.id });
 }
 function bucketKey(x, y) { return `${Math.floor(x / FOOD_BUCKET_SIZE)},${Math.floor(y / FOOD_BUCKET_SIZE)}`; }
 
@@ -281,6 +293,7 @@ wss.on("connection", ws => {
         controlled.moving = false;
         controlled.regrouping = true;
         controlled.moveX = 0; controlled.moveY = 0;
+        controlled.formationAngle = 0;
         for (const c of controlled.cells) { c.launchVx = 0; c.launchVy = 0; }
         return;
       }
@@ -313,66 +326,54 @@ function update() {
   const now = Date.now();
   for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
-    if (p.cells.length > 1) {
-      // Cohesive Nebulous-inspired formation: every fragment follows a stable
-      // slot around the largest cell while the whole formation turns together.
-      const anchor = p.cells.reduce((a,b) => a.mass > b.mass ? a : b);
-      const others = p.cells.filter(c => c !== anchor);
-      const dirX = p.moving ? (p.moveX || 0) : 0;
-      const dirY = p.moving ? (p.moveY || 0) : 0;
-      const forward = Math.atan2(dirY, dirX);
-      const baseAngle = p.moving ? forward + Math.PI : Math.atan2(
-        others.reduce((sum,c)=>sum+c.y-anchor.y,0),
-        others.reduce((sum,c)=>sum+c.x-anchor.x,0)
-      );
-      const anchorR = radius(anchor.mass);
-      const maxOtherR = others.reduce((m,c)=>Math.max(m,radius(c.mass)),0);
-      // Pack fragments in close concentric rings; each slot has enough clearance
-      // for the two cell radii, with a small safety gap to prevent overlap.
-      let slot = 0;
-      let ring = 0;
-      let usedInRing = 0;
-      let ringCapacity = Math.max(6, Math.floor((2*Math.PI*(anchorR + maxOtherR*1.35))/(maxOtherR*2.15)));
-      for (const c of others) {
-        if (usedInRing >= ringCapacity) {
-          ring++;
-          usedInRing = 0;
-          ringCapacity = Math.max(8, Math.floor((2*Math.PI*(anchorR + maxOtherR*(1.35+ring*1.8)))/(maxOtherR*2.15)));
-        }
-        const angle = baseAngle + (Math.PI*2*usedInRing/ringCapacity) + ring*0.32;
-        const distance = anchorR + radius(c.mass) + maxOtherR*0.22 + ring*maxOtherR*1.95;
-        const formationX = anchor.x + Math.cos(angle)*distance;
-        const formationY = anchor.y + Math.sin(angle)*distance;
-        const lead = p.moving ? 260 : 0;
-        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), formationX + dirX*lead));
-        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), formationY + dirY*lead));
-        usedInRing++;
-        slot++;
-      }
-      if (p.regrouping) {
-        anchor.targetX = anchor.x;
-        anchor.targetY = anchor.y;
-      } else if (p.moving) {
-        anchor.targetX = Math.max(anchorR, Math.min(WORLD.width-anchorR, anchor.x + dirX*1200));
-        anchor.targetY = Math.max(anchorR, Math.min(WORLD.height-anchorR, anchor.y + dirY*1200));
-      }
+    if (!p.cells.length) continue;
+    const anchor = p.cells.reduce((a,b) => a.mass > b.mass ? a : b);
+    const others = p.cells.filter(c => c !== anchor);
+    const dirX = p.moving ? (p.moveX || 0) : 0;
+    const dirY = p.moving ? (p.moveY || 0) : 0;
+    const baseAngle = p.moving ? Math.atan2(dirY,dirX)+Math.PI : (Number.isFinite(p.formationAngle) ? p.formationAngle : 0);
+    const anchorR = radius(anchor.mass);
+    const maxOtherR = others.reduce((m,c)=>Math.max(m,radius(c.mass)),0);
+    let ring=0, used=0;
+    let ringCapacity=others.length ? Math.max(6,Math.floor(2*Math.PI*(anchorR+maxOtherR*1.35)/(maxOtherR*2.4))) : 0;
+    for(const c of others){
+      if(used>=ringCapacity){ring++;used=0;ringCapacity=Math.max(8,Math.floor(2*Math.PI*(anchorR+maxOtherR*(1.35+ring*2.4))/(maxOtherR*2.4)));}
+      const angle=baseAngle+2*Math.PI*used/ringCapacity+ring*0.18;
+      const distance=anchorR+radius(c.mass)+maxOtherR*0.35+ring*maxOtherR*2.4;
+      const lead=p.moving?180:0;
+      c.targetX=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),anchor.x+Math.cos(angle)*distance+dirX*lead));
+      c.targetY=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),anchor.y+Math.sin(angle)*distance+dirY*lead));
+      used++;
     }
-    for (const c of p.cells) {
-      const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
-      const normalSpeed = Math.max(2.4, PHYSICS.baseSpeed / Math.pow(Math.max(1, c.mass) / 100, PHYSICS.massSpeedExponent));
-      const speed = p.regrouping ? Math.max(7, normalSpeed * 1.8) : normalSpeed;
-      const acceleration = p.regrouping ? Math.min(0.48, PHYSICS.steeringAcceleration * 1.9) : PHYSICS.steeringAcceleration;
-      c.vx += (dx / d * speed - c.vx) * acceleration;
-      c.vy += (dy / d * speed - c.vy) * acceleration;
-      // Split launch is independent from steering so the normal follow force
-      // cannot cancel the attack impulse immediately.
-      c.x = Math.max(radius(c.mass), Math.min(WORLD.width - radius(c.mass), c.x + c.vx + c.launchVx));
-      c.y = Math.max(radius(c.mass), Math.min(WORLD.height - radius(c.mass), c.y + c.vy + c.launchVy));
-      c.vx *= PHYSICS.steeringDrag; c.vy *= PHYSICS.steeringDrag;
-      c.launchVx *= PHYSICS.splitLaunchDrag; c.launchVy *= PHYSICS.splitLaunchDrag;
-      if (Math.abs(c.launchVx) < 0.04) c.launchVx = 0;
-      if (Math.abs(c.launchVy) < 0.04) c.launchVy = 0;
+    if(p.moving){
+      anchor.targetX=Math.max(anchorR,Math.min(WORLD.width-anchorR,anchor.x+dirX*1200));
+      anchor.targetY=Math.max(anchorR,Math.min(WORLD.height-anchorR,anchor.y+dirY*1200));
+    }else{
+      anchor.targetX=anchor.x; anchor.targetY=anchor.y;
     }
+    for(const c of p.cells){
+      const dx=c.targetX-c.x,dy=c.targetY-c.y,d=Math.hypot(dx,dy);
+      const normalSpeed=Math.max(2.4,PHYSICS.baseSpeed/Math.pow(Math.max(1,c.mass)/100,PHYSICS.massSpeedExponent));
+      const regrouping=!p.moving;
+      if(regrouping&&d<9&&Math.abs(c.launchVx)<0.08&&Math.abs(c.launchVy)<0.08){
+        c.x=c.targetX;c.y=c.targetY;c.vx=0;c.vy=0;c.launchVx=0;c.launchVy=0;continue;
+      }
+      const desiredSpeed=regrouping?Math.min(normalSpeed*1.35,d*0.12):normalSpeed;
+      const acceleration=regrouping?0.34:PHYSICS.steeringAcceleration;
+      c.vx+=((d>0.001?dx/d:0)*desiredSpeed-c.vx)*acceleration;
+      c.vy+=((d>0.001?dy/d:0)*desiredSpeed-c.vy)*acceleration;
+      c.x=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),c.x+c.vx+c.launchVx));
+      c.y=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),c.y+c.vy+c.launchVy));
+      c.vx*=regrouping?0.78:PHYSICS.steeringDrag;c.vy*=regrouping?0.78:PHYSICS.steeringDrag;
+      c.launchVx*=PHYSICS.splitLaunchDrag;c.launchVy*=PHYSICS.splitLaunchDrag;
+      if(Math.abs(c.launchVx)<0.04)c.launchVx=0;
+      if(Math.abs(c.launchVy)<0.04)c.launchVy=0;
+    }
+  }
+  for(let i=food.length-1;i>=0;i--){
+    const pellet=food[i];pellet.x+=pellet.vx;pellet.y+=pellet.vy;pellet.vx*=0.94;pellet.vy*=0.94;
+    if(Math.abs(pellet.vx)<0.12)pellet.vx=0;if(Math.abs(pellet.vy)<0.12)pellet.vy=0;
+    if(now-pellet.born>15000)food.splice(i,1);
   }
 
   // Virus contact bursts sufficiently large cells into a fan of smaller cells.
@@ -431,6 +432,7 @@ function update() {
               // Keep the existing slow approach, but merge on the first
               // server collision tick where eligible cells overlap.
               a.cell.mass += b.cell.mass;
+              a.cell.born = now;
               dead.add(b.cell);
             } else {
               // Before the merge timer expires, gently keep the pieces apart.
@@ -492,6 +494,13 @@ function update() {
   }
 
   // Serialize the shared player snapshot once per tick instead of once per client.
+  for(let i=food.length-1;i>=0;i--){
+    const pellet=food[i];let eaten=false;
+    for(const owner of list){for(const cell of owner.cells){
+      const reach=radius(cell.mass),dx=cell.x-pellet.x,dy=cell.y-pellet.y;
+      if(cell.mass>pellet.mass*1.10&&dx*dx+dy*dy<(reach+pellet.r*0.35)**2){cell.mass+=pellet.mass;food.splice(i,1);eaten=true;break;}
+    }if(eaten)break;}
+  }
   const playerSnapshot = list.map(q => ({
     id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
     isBot:!!q.isBot, ownerId:q.ownerId || null,
@@ -503,7 +512,7 @@ function update() {
   const statePacket = JSON.stringify({
     type:"state",
     players:playerSnapshot,
-    food:[],
+    food:food.map(f=>({id:f.id,x:f.x,y:f.y,r:f.r,color:f.color})),
     viruses:virusSnapshot
   });
   const sentSockets = new Set();
