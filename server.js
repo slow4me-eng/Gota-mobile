@@ -293,8 +293,13 @@ wss.on("connection", ws => {
         controlled.moving = false;
         controlled.regrouping = true;
         controlled.moveX = 0; controlled.moveY = 0;
-        controlled.formationAngle = 0;
-        for (const c of controlled.cells) { c.launchVx = 0; c.launchVy = 0; }
+        if (controlled.moving && Math.hypot(controlled.moveX || 0, controlled.moveY || 0) > 0.1) {
+          controlled.formationAngle = Math.atan2(controlled.moveY, controlled.moveX) + Math.PI;
+        }
+        for (const c of controlled.cells) {
+          c.launchVx = 0; c.launchVy = 0;
+          c.vx = 0; c.vy = 0;
+        }
         return;
       }
       if (now - controlled.lastMove < 30) return;
@@ -331,16 +336,29 @@ function update() {
     const others = p.cells.filter(c => c !== anchor);
     const dirX = p.moving ? (p.moveX || 0) : 0;
     const dirY = p.moving ? (p.moveY || 0) : 0;
-    const baseAngle = p.moving ? Math.atan2(dirY,dirX)+Math.PI : (Number.isFinite(p.formationAngle) ? p.formationAngle : 0);
+    if (p.moving) {
+      const desiredAngle = Math.atan2(dirY,dirX) + Math.PI;
+      if (!Number.isFinite(p.formationAngle)) p.formationAngle = desiredAngle;
+      const angleDelta = Math.atan2(Math.sin(desiredAngle-p.formationAngle),Math.cos(desiredAngle-p.formationAngle));
+      p.formationAngle += angleDelta * 0.12;
+    } else if (!Number.isFinite(p.formationAngle)) {
+      p.formationAngle = 0;
+    }
+    const baseAngle = p.formationAngle;
     const anchorR = radius(anchor.mass);
     const maxOtherR = others.reduce((m,c)=>Math.max(m,radius(c.mass)),0);
     let ring=0, used=0;
-    let ringCapacity=others.length ? Math.max(6,Math.floor(2*Math.PI*(anchorR+maxOtherR*1.35)/(maxOtherR*2.4))) : 0;
+    let ringRadius=anchorR+maxOtherR*2.25;
+    let ringCapacity=others.length ? Math.max(6,Math.floor(2*Math.PI*ringRadius/(maxOtherR*2.5))) : 0;
     for(const c of others){
-      if(used>=ringCapacity){ring++;used=0;ringCapacity=Math.max(8,Math.floor(2*Math.PI*(anchorR+maxOtherR*(1.35+ring*2.4))/(maxOtherR*2.4)));}
-      const angle=baseAngle+2*Math.PI*used/ringCapacity+ring*0.18;
-      const distance=anchorR+maxOtherR*1.35+ring*maxOtherR*2.4;
-      const lead=p.moving?180:0;
+      if(used>=ringCapacity){
+        ring++;used=0;
+        ringRadius=anchorR+maxOtherR*(2.25+ring*2.5);
+        ringCapacity=Math.max(8,Math.floor(2*Math.PI*ringRadius/(maxOtherR*2.5)));
+      }
+      const angle=baseAngle+2*Math.PI*used/ringCapacity+ring*0.12;
+      const distance=anchorR+maxOtherR*2.25+ring*maxOtherR*2.5;
+      const lead=p.moving?120:0;
       c.targetX=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),anchor.x+Math.cos(angle)*distance+dirX*lead));
       c.targetY=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),anchor.y+Math.sin(angle)*distance+dirY*lead));
       used++;
