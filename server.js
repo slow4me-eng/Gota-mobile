@@ -22,13 +22,13 @@ const PHYSICS = {
   minimumSplitMass: 36
 };
 
-const WORLD = { width: 9000, height: 9000 };
+const WORLD = { width: 18000, height: 18000 };
 const TICK_RATE = PHYSICS.tickRate;
 const players = new Map();
 const food = [];
 const viruses = [];
 const MAX_CELLS = 256;
-const VIRUS_COUNT = 18;
+const VIRUS_COUNT = 9;
 const VIRUS_MAX_MASS = 150;
 const VIRUS_MIN_MASS = 100;
 const MERGE_CHECK_MS = 33;
@@ -52,7 +52,7 @@ function spawnCell(x, y, mass = 80000) {
 function spawnPlayer(ws, name) {
   const id = crypto.randomUUID();
   const x = rand(1000, WORLD.width - 1000), y = rand(1000, WORLD.height - 1000);
-  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 80000)], score: 80000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
+  const player = { id, ws, name: String(name || "Player").slice(0, 18), color: `hsl(${Math.floor(rand(0,360))} 78% 58%)`, cells: [spawnCell(x, y, 64000)], score: 64000, lastSplit: 0, lastFeed: 0, lastMove: 0 };
   players.set(id, player);
   return player;
 }
@@ -126,6 +126,7 @@ function split(p, x, y, all = false) {
     if (!p.cells.includes(c) || c.mass < PHYSICS.minimumSplitMass) continue;
     const half = c.mass / 2;
     c.mass = half;
+    c.born = now;
     const child = spawnCell(
       c.x + nx * radius(half) * 1.55,
       c.y + ny * radius(half) * 1.55,
@@ -145,6 +146,7 @@ function split(p, x, y, all = false) {
       if (!largest) break;
       const half = largest.mass / 2;
       largest.mass = half;
+      largest.born = now;
       const child = spawnCell(largest.x + nx * radius(half) * 0.9, largest.y + ny * radius(half) * 0.9, half);
       child.launchVx = nx * PHYSICS.splitLaunchSpeed * 0.82; child.launchVy = ny * PHYSICS.splitLaunchSpeed * 0.82;
       child.targetX = largest.targetX; child.targetY = largest.targetY;
@@ -314,7 +316,15 @@ function update() {
     if (p.regrouping && p.cells.length > 1) {
       const cx = p.cells.reduce((n,c)=>n+c.x,0) / p.cells.length;
       const cy = p.cells.reduce((n,c)=>n+c.y,0) / p.cells.length;
-      for (const c of p.cells) { c.targetX = cx; c.targetY = cy; }
+      const largestRadius = Math.max(...p.cells.map(c => radius(c.mass)));
+      const ringRadius = Math.max(largestRadius * 2.25, largestRadius * Math.sqrt(p.cells.length) * 0.9);
+      const phase = Math.atan2(p.cells[0].y - cy, p.cells[0].x - cx);
+      p.cells.forEach((c, i) => {
+        const angle = phase + (Math.PI * 2 * i / p.cells.length);
+        const slotRadius = ringRadius + radius(c.mass) * 0.15;
+        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), cx + Math.cos(angle) * slotRadius));
+        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), cy + Math.sin(angle) * slotRadius));
+      });
     }
     for (const c of p.cells) {
       const dx = c.targetX - c.x, dy = c.targetY - c.y, d = Math.hypot(dx, dy) || 1;
@@ -394,7 +404,7 @@ function update() {
             } else {
               // Before the merge timer expires, gently keep the pieces apart.
               const distance = Math.sqrt(distanceSq) || 0.01;
-              const push = overlap * (a.owner.regrouping ? 0 : 0.08);
+              const push = overlap * (a.owner.regrouping ? 0.72 : 0.22);
               a.cell.x -= dx / distance * push;
               a.cell.y -= dy / distance * push;
               b.cell.x += dx / distance * push;
@@ -445,7 +455,7 @@ function update() {
     for (const p of list) {
       if (!p.cells.some(c => dead.has(c))) continue;
       p.cells = p.cells.filter(c => !dead.has(c));
-      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 80000));
+      if (!p.cells.length) p.cells.push(spawnCell(rand(500,WORLD.width-500), rand(500,WORLD.height-500), 64000));
     }
   }
   }
