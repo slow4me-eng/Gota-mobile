@@ -13,7 +13,7 @@ let zoomFactor = 1;
 let previousPlayers = [], currentPlayers = [], snapshotAt = 0;
 const snapshotBuffer = [];
 const SNAPSHOT_MS = 1000 / 30;
-const RENDER_DELAY_MS = 55;
+const RENDER_DELAY_MS = 78;
 let lastFrameAt = 0;
 let fpsFrames = 0, fpsSampleAt = performance.now();
 const fpsBadge = document.createElement("div");
@@ -54,7 +54,7 @@ function connect(name){
       players=currentPlayers;
       snapshotAt=performance.now();
       snapshotBuffer.push({time:snapshotAt,players:m.players});
-      while(snapshotBuffer.length>4 || (snapshotBuffer.length>2 && snapshotAt-snapshotBuffer[0].time>220)) snapshotBuffer.shift();
+      while(snapshotBuffer.length>8 || (snapshotBuffer.length>2 && snapshotAt-snapshotBuffer[0].time>360)) snapshotBuffer.shift();
       const firstSelf=m.players.find(p=>p.id===activeId);
       if(firstSelf && firstSelf.cells && firstSelf.cells[0] && !cameraInitialized){
         camera.x=firstSelf.cells[0].x; camera.y=firstSelf.cells[0].y;
@@ -167,9 +167,22 @@ function draw(){
     return {...p,cells:p.cells.map(c=>{
       const before=oldCells.get(c.id);
       if(!before)return c;
+      // Cubic Hermite interpolation uses server velocity to preserve
+      // momentum between 30 Hz snapshots instead of changing direction at
+      // every packet boundary. Clamp against endpoint bounds to avoid overshoot.
+      const ticks = Math.max(0.5, Math.min(3, span / SNAPSHOT_MS));
+      const t2 = alpha * alpha, t3 = t2 * alpha;
+      const h00 = 2*t3 - 3*t2 + 1, h10 = t3 - 2*t2 + alpha;
+      const h01 = -2*t3 + 3*t2, h11 = t3 - t2;
+      const vx0 = Number(before.vx)||0, vy0 = Number(before.vy)||0;
+      const vx1 = Number(c.vx)||0, vy1 = Number(c.vy)||0;
+      const rawX = h00*before.x + h10*ticks*vx0 + h01*c.x + h11*ticks*vx1;
+      const rawY = h00*before.y + h10*ticks*vy0 + h01*c.y + h11*ticks*vy1;
+      const padX = Math.max(8,Math.abs(c.x-before.x)*0.12);
+      const padY = Math.max(8,Math.abs(c.y-before.y)*0.12);
       return {...c,
-        x:before.x+(c.x-before.x)*alpha,
-        y:before.y+(c.y-before.y)*alpha,
+        x:Math.max(Math.min(before.x,c.x)-padX,Math.min(Math.max(before.x,c.x)+padX,rawX)),
+        y:Math.max(Math.min(before.y,c.y)-padY,Math.min(Math.max(before.y,c.y)+padY,rawY)),
         r:before.r+(c.r-before.r)*alpha
       };
     })};
