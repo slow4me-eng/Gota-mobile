@@ -11,12 +11,12 @@ const PORT = process.env.PORT || 3000;
 // claimed copies of Gota's unpublished server constants.
 const PHYSICS = {
   tickRate: 30,
-  steeringAcceleration: 0.26,
-  steeringDrag: 0.92,
+  steeringAcceleration: 0.48,
+  steeringDrag: 0.82,
   baseSpeed: 12,
   massSpeedExponent: 0.09,
   splitLaunchSpeed: 32,
-  splitLaunchDrag: 0.92,
+  splitLaunchDrag: 0.82,
   splitInputCooldownMs: 25,
   mergeDelayMs: 10000,
   minimumSplitMass: 36,
@@ -115,45 +115,32 @@ function send(ws, data) {
 function totalMass(p) { return p.cells.reduce((s, c) => s + c.mass, 0); }
 function split(p, x, y, all = false) {
   const now = Date.now();
-  // Gota-style split input acts on every eligible cell, not only the largest.
-  // Rapid repeated inputs create the classic 2x -> 4x -> 8x -> 16x trick split.
+  if (all) {
+    if (now - p.lastSplit < PHYSICS.splitInputCooldownMs || p.cells.length >= MAX_CELLS) return;
+    p.lastSplit = now;
+    const len = Math.hypot(x, y) || 1;
+    p.maxSplitQueue = { x: (Number.isFinite(x) ? x : 1) / len, y: (Number.isFinite(y) ? y : 0) / len, waves: 8, nextAt: now };
+    return;
+  }
   if (now - p.lastSplit < PHYSICS.splitInputCooldownMs || p.cells.length >= MAX_CELLS) return;
   p.lastSplit = now;
-  const dx = Number.isFinite(x) ? x : 1, dy = Number.isFinite(y) ? y : 0;
-  const len = Math.hypot(dx, dy) || 1, nx = dx / len, ny = dy / len;
+  performSplitWave(p, Number.isFinite(x) ? x : 1, Number.isFinite(y) ? y : 0, now);
+}
+function performSplitWave(p, x, y, now = Date.now()) {
+  if (p.cells.length >= MAX_CELLS) return;
+  const len = Math.hypot(x, y) || 1, nx = x / len, ny = y / len;
   const eligible = p.cells.filter(c => c.mass >= PHYSICS.minimumSplitMass);
-  if (!eligible.length) return;
   for (const c of eligible) {
     if (p.cells.length >= MAX_CELLS) break;
     if (!p.cells.includes(c) || c.mass < PHYSICS.minimumSplitMass) continue;
     const half = c.mass / 2;
-    c.mass = half;
-    c.born = now;
-    const child = spawnCell(
-      c.x + nx * radius(half) * 1.55,
-      c.y + ny * radius(half) * 1.55,
-      half
-    );
+    c.mass = half; c.born = now;
+    const offset = radius(half) * 1.92;
+    const child = spawnCell(c.x + nx * offset, c.y + ny * offset, half);
     child.launchVx = nx * PHYSICS.splitLaunchSpeed;
     child.launchVy = ny * PHYSICS.splitLaunchSpeed;
-    child.targetX = c.targetX;
-    child.targetY = c.targetY;
+    child.targetX = c.targetX; child.targetY = c.targetY;
     p.cells.push(child);
-  }
-  // Retain the legacy max-split action as a separate explicit command.
-  if (all) {
-    while (p.cells.length < MAX_CELLS) {
-      let largest = null;
-      for (const c of p.cells) if (c.mass >= 36 && (!largest || c.mass > largest.mass)) largest = c;
-      if (!largest) break;
-      const half = largest.mass / 2;
-      largest.mass = half;
-      largest.born = now;
-      const child = spawnCell(largest.x + nx * radius(half) * 0.9, largest.y + ny * radius(half) * 0.9, half);
-      child.launchVx = nx * PHYSICS.splitLaunchSpeed * 0.82; child.launchVy = ny * PHYSICS.splitLaunchSpeed * 0.82;
-      child.targetX = largest.targetX; child.targetY = largest.targetY;
-      p.cells.push(child);
-    }
   }
 }
 function feed(p, x, y) {
@@ -335,7 +322,15 @@ let tickMetricCount = 0, tickMetricTotal = 0, tickMetricMax = 0, tickMetricLastL
 function update() {
   const tickStarted = process.hrtime.bigint();
   const now = Date.now();
-  for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
+  for (const p of players.values()) {
+    if (p.isBot) runAgnoziaBrain(p, now);
+    if (p.maxSplitQueue && now >= p.maxSplitQueue.nextAt) {
+      const q = p.maxSplitQueue;
+      performSplitWave(p, q.x, q.y, now);
+      q.waves--; q.nextAt = now + 55;
+      if (q.waves <= 0 || p.cells.length >= MAX_CELLS) p.maxSplitQueue = null;
+    }
+  }
   for (const p of players.values()) {
     if (!p.cells.length) continue;
     const anchor = p.cells.reduce((a,b) => a.mass > b.mass ? a : b);
@@ -346,7 +341,7 @@ function update() {
       const desiredAngle = Math.atan2(dirY,dirX) + Math.PI;
       if (!Number.isFinite(p.formationAngle)) p.formationAngle = desiredAngle;
       const angleDelta = Math.atan2(Math.sin(desiredAngle-p.formationAngle),Math.cos(desiredAngle-p.formationAngle));
-      p.formationAngle += angleDelta * 0.12;
+      p.formationAngle += angleDelta * 0.34;
     } else if (!Number.isFinite(p.formationAngle)) {
       p.formationAngle = 0;
     }
@@ -388,13 +383,13 @@ function update() {
         c.x=c.targetX;c.y=c.targetY;c.vx=0;c.vy=0;c.launchVx=0;c.launchVy=0;continue;
       }
       const desiredSpeed=regrouping?Math.min(normalSpeed*1.35,d*0.12):normalSpeed;
-      const acceleration=regrouping?0.34:PHYSICS.steeringAcceleration;
+      const acceleration=regrouping?0.42:PHYSICS.steeringAcceleration;
       c.vx+=((d>0.001?dx/d:0)*desiredSpeed-c.vx)*acceleration;
       c.vy+=((d>0.001?dy/d:0)*desiredSpeed-c.vy)*acceleration;
       c.x=Math.max(radius(c.mass),Math.min(WORLD.width-radius(c.mass),c.x+c.vx+c.launchVx));
       c.y=Math.max(radius(c.mass),Math.min(WORLD.height-radius(c.mass),c.y+c.vy+c.launchVy));
       c.vx*=regrouping?0.78:PHYSICS.steeringDrag;c.vy*=regrouping?0.78:PHYSICS.steeringDrag;
-      c.launchVx*=PHYSICS.splitLaunchDrag;c.launchVy*=PHYSICS.splitLaunchDrag;
+      c.launchVx*=p.moving?0.68:PHYSICS.splitLaunchDrag;c.launchVy*=p.moving?0.68:PHYSICS.splitLaunchDrag;
       if(Math.abs(c.launchVx)<0.04)c.launchVx=0;
       if(Math.abs(c.launchVy)<0.04)c.launchVy=0;
     }
