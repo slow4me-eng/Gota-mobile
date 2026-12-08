@@ -314,16 +314,19 @@ function update() {
   for (const p of players.values()) if (p.isBot) runAgnoziaBrain(p, now);
   for (const p of players.values()) {
     if (p.regrouping && p.cells.length > 1) {
-      const cx = p.cells.reduce((n,c)=>n+c.x,0) / p.cells.length;
-      const cy = p.cells.reduce((n,c)=>n+c.y,0) / p.cells.length;
-      const largestRadius = Math.max(...p.cells.map(c => radius(c.mass)));
-      const ringRadius = Math.max(largestRadius * 2.25, largestRadius * Math.sqrt(p.cells.length) * 0.9);
-      const phase = Math.atan2(p.cells[0].y - cy, p.cells[0].x - cx);
-      p.cells.forEach((c, i) => {
-        const angle = phase + (Math.PI * 2 * i / p.cells.length);
-        const slotRadius = ringRadius + radius(c.mass) * 0.15;
-        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), cx + Math.cos(angle) * slotRadius));
-        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), cy + Math.sin(angle) * slotRadius));
+      const anchor = p.cells.reduce((a,b) => a.mass > b.mass ? a : b);
+      const anchorRadius = radius(anchor.mass);
+      const others = p.cells.filter(c => c !== anchor);
+      const largestOtherRadius = Math.max(...others.map(c => radius(c.mass)));
+      const ringRadius = anchorRadius + largestOtherRadius * Math.max(1.2, others.length * 1.15 / Math.PI);
+      const phase = Math.atan2(others[0].y - anchor.y, others[0].x - anchor.x);
+      anchor.targetX = anchor.x;
+      anchor.targetY = anchor.y;
+      others.forEach((c, i) => {
+        const angle = phase + (Math.PI * 2 * i / others.length);
+        const slotRadius = ringRadius + radius(c.mass) * 0.08;
+        c.targetX = Math.max(radius(c.mass), Math.min(WORLD.width-radius(c.mass), anchor.x + Math.cos(angle) * slotRadius));
+        c.targetY = Math.max(radius(c.mass), Math.min(WORLD.height-radius(c.mass), anchor.y + Math.sin(angle) * slotRadius));
       });
     }
     for (const c of p.cells) {
