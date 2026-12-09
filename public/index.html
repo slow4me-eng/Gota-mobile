@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#080d18"><title>Gota Mobile - Cell Arena</title>
-  <link rel="stylesheet" href="/style.css?v=20261207o">
+  <link rel="stylesheet" href="/style.css?v=20261209a">
 </head>
 <body>
   <main id="game">
@@ -15,7 +15,12 @@
       <div id="actionButtons"><button id="feed" aria-label="Feed">FEED</button><button id="split" aria-label="Split">SPLIT</button><button id="maxsplit" aria-label="Maximum split">MAX<br>SPLIT</button><button id="switchPlayer" aria-label="Switch player">SWITCH</button></div>
       <div id="zoomButtons" aria-label="Zoom and display controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
     </div>
+    <aside id="leaderboard" class="hidden" aria-label="Top five players">
+      <div class="leaderboard-title">TOP 5</div>
+      <div class="leaderboard-head"><span>#</span><span>PLAYER</span><span>MASS</span></div>
+      <div class="leaderboard-list"></div>
+    </aside>
     <div id="hint">Drag to move · Split to launch · Feed to eject mass</div>
   </main>
-  <script src="/client.js?v=20261208d"></script>
+  <script src="/client.js?v=20261209a"></script>
 </body></html>
