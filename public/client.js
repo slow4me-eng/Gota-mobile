@@ -4,7 +4,7 @@ const join = document.getElementById("join");
 const controls = document.getElementById("controls");
 const statusEl = document.getElementById("status");
 const scoreEl = document.getElementById("score");
-let ws, selfId = null, twinId = null, activeId = null, world = {width:9000,height:9000}, players = [], food = [], viruses = [], camera = {x:4500,y:4500,scale:1};
+let ws, selfId = null, activeId = null, world = {width:9000,height:9000}, players = [], food = [], viruses = [], camera = {x:4500,y:4500,scale:1};
 let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null, lastMoveSend = 0;
 let target = {x:4500,y:4500};
 let viewWidth = window.innerWidth, viewHeight = window.innerHeight, pixelRatio = 1;
@@ -46,8 +46,7 @@ function connect(name){
   ws.onopen=()=>{statusEl.textContent="Online";ws.send(JSON.stringify({type:"join",name}))};
   ws.onmessage=e=>{
     let m;try{m=JSON.parse(e.data)}catch{return}
-    if(m.type==="welcome"){selfId=m.id;twinId=m.twinId;activeId=m.activeId||m.id;world=m.world;target={x:world.width/2,y:world.height/2};join.classList.add("hidden");controls.classList.remove("hidden")}
-    if(m.type==="active"){activeId=m.activeId;}
+    if(m.type==="welcome"){selfId=m.id;activeId=m.id;world=m.world;target={x:world.width/2,y:world.height/2};join.classList.add("hidden");controls.classList.remove("hidden")}
     if(m.type==="state"){
       previousPlayers=currentPlayers.length?currentPlayers: m.players;
       currentPlayers=m.players;
@@ -95,7 +94,6 @@ function updateLeaderboard(snapshot){
   });
 }
 function send(type,extra={}){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type,...extra}))}
-document.getElementById("switchPlayer").addEventListener("click",()=>send("switch"));
 document.getElementById("play").addEventListener("click",()=>connect(document.getElementById("nickname").value.trim()||"Player"));
 
 const joy=document.getElementById("joystick"), stick=document.getElementById("stick");
@@ -258,9 +256,9 @@ function draw(){
     const angle=speed>0.35?Math.atan2(c.vy,c.vx):0;
     ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);ctx.scale(squash,1/squash);
     ctx.beginPath();ctx.fillStyle=p.color;ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
-    ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle=(p.id===activeId && (p.id===selfId||p.id===twinId))?"#35bfff":"#ffffffbb";ctx.shadowColor=p.id===activeId?"#159dff":"transparent";ctx.shadowBlur=p.id===activeId?Math.min(14,r*.12):0;ctx.stroke();ctx.shadowBlur=0;
+    ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle=(p.id===activeId && p.id===selfId)?"#35bfff":"#ffffffbb";ctx.shadowColor=p.id===activeId?"#159dff":"transparent";ctx.shadowBlur=p.id===activeId?Math.min(14,r*.12):0;ctx.stroke();ctx.shadowBlur=0;
     ctx.restore();
-    if((p.id===selfId||p.id===twinId) && p.id===activeId && r>9){
+    if(p.id===selfId && p.id===activeId && r>9){
       const angle=Math.atan2(aim.y,aim.x),len=Math.max(4,Math.min(11,r*.18));
       const cardinal=Math.abs(aim.x)<0.10 || Math.abs(aim.y)<0.10;
       const perfect=me.cells.length===1 && cardinal;
@@ -299,7 +297,7 @@ function draw(){
   }
   const mw=72,mh=72,mx=w-mw-12,my=52;
   ctx.fillStyle="#06101dcc";ctx.fillRect(mx,my,mw,mh);ctx.strokeStyle="#ffffff55";ctx.strokeRect(mx,my,mw,mh);
-  for(const p of renderPlayers){const c=p.cells[0];if(!c)continue;ctx.fillStyle=(p.id===selfId||p.id===twinId)?"#35bfff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
+  for(const p of renderPlayers){const c=p.cells[0];if(!c)continue;ctx.fillStyle=p.id===selfId?"#35bfff":"#ff7777";ctx.fillRect(mx+c.x/world.width*mw-1.5,my+c.y/world.height*mh-1.5,3,3)}
   if(!document.hidden) requestAnimationFrame(draw);
 }
 document.addEventListener("visibilitychange",()=>{
