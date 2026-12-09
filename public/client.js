@@ -41,7 +41,7 @@ if(window.visualViewport) window.visualViewport.addEventListener("resize",resize
 resize();
 
 const skinImages={skin1:new Image(),skin2:new Image()};
-skinImages.skin1.src="/skins/skin1.jpg";skinImages.skin2.src="/skins/skin2.jpg";
+skinImages.skin1.src=document.querySelector('[data-skin="skin1"] img').src;skinImages.skin2.src=document.querySelector('[data-skin="skin2"] img').src;
 document.querySelectorAll(".skin-option").forEach(button=>{
   button.addEventListener("click",()=>{
     selectedSkin=button.dataset.skin;
