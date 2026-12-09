@@ -153,6 +153,8 @@ wss.on("connection",ws=>{
     }
     if(!player)return;
     if(m.type==="move") {
+      if(m.stop) { player.moving=false; return; }
+      player.moving=true;
       const dx=Number(m.dx),dy=Number(m.dy);
       if(Number.isFinite(dx)&&Number.isFinite(dy)) {
         const len=Math.hypot(dx,dy)||1;
@@ -167,7 +169,7 @@ wss.on("connection",ws=>{
 });
 
 function moveCell(c,p,dt) {
-  const dx=p.aimX-c.x,dy=p.aimY-c.y,d=Math.hypot(dx,dy);
+  const dx=p.moving?p.aimX-c.x:0,dy=p.moving?p.aimY-c.y:0,d=Math.hypot(dx,dy);
   if(d>0.001) {
     // Smaller cells are faster; movement is continuous and each cell steers
     // independently toward the same aim point (no synthetic team formation).
@@ -202,7 +204,7 @@ function update() {
       for(const p of list) {
         for(const c of p.cells) {
           if(c.mass>e.mass*RULES.eatRatio && (c.x-e.x)**2+(c.y-e.y)**2<(radius(c.mass)+e.r*.35)**2) {
-            c.mass+=e.mass;eaten=true;consumed=true;break;
+            c.mass+=e.mass;consumed=true;break;
           }
         }
         if(consumed)break;
