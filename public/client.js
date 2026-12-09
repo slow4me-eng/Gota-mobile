@@ -63,8 +63,8 @@ function connect(name){
   }
   let welcomed=false;
   const connectionTimeout=setTimeout(()=>{
-    if(!welcomed && ws && ws.readyState!==WebSocket.OPEN){
-      statusEl.textContent="Server connection timed out";
+    if(!welcomed){
+      statusEl.textContent="Server did not respond - tap PLAY to retry";
       join.classList.remove("hidden");
     }
   },10000);
