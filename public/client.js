@@ -53,11 +53,33 @@ document.querySelectorAll(".skin-option").forEach(button=>{
 });
 function connect(name){
   const scheme=location.protocol==="https:"?"wss":"ws";
-  ws=new WebSocket(`${scheme}://${location.host}`);
-  ws.onopen=()=>{statusEl.textContent="Online";ws.send(JSON.stringify({type:"join",name,skin:selectedSkin}))};
+  statusEl.textContent="Connecting...";
+  try {
+    ws=new WebSocket(`${scheme}://${location.host}`);
+  } catch(error) {
+    statusEl.textContent="Could not connect";
+    join.classList.remove("hidden");
+    return;
+  }
+  let welcomed=false;
+  const connectionTimeout=setTimeout(()=>{
+    if(!welcomed && ws && ws.readyState!==WebSocket.OPEN){
+      statusEl.textContent="Server connection timed out";
+      join.classList.remove("hidden");
+    }
+  },10000);
+  ws.onopen=()=>{
+    statusEl.textContent="Joining...";
+    ws.send(JSON.stringify({type:"join",name,skin:selectedSkin}));
+  };
   ws.onmessage=e=>{
     let m;try{m=JSON.parse(e.data)}catch{return}
-    if(m.type==="welcome"){selfId=m.id;activeId=m.id;world=m.world;target={x:world.width/2,y:world.height/2};join.classList.add("hidden");controls.classList.remove("hidden")}
+    if(m.type==="welcome"){
+      welcomed=true;clearTimeout(connectionTimeout);
+      selfId=m.id;activeId=m.id;world=m.world;target={x:world.width/2,y:world.height/2};
+      statusEl.textContent="Online";
+      join.classList.add("hidden");controls.classList.remove("hidden");
+    }
     if(m.type==="state"){
       previousPlayers=currentPlayers.length?currentPlayers: m.players;
       currentPlayers=m.players;
@@ -70,15 +92,23 @@ function connect(name){
         camera.x=firstSelf.cells[0].x; camera.y=firstSelf.cells[0].y;
         cameraInitialized=true;
       }
-      food=m.food;
+      food=m.food||[];
       viruses=m.viruses||[];
       updateLeaderboard(currentPlayers);
       const me=currentPlayers.find(p=>p.id===activeId);
       if(me) scoreEl.textContent="MASS "+me.score;
     }
   };
-  ws.onclose=()=>{statusEl.textContent="Disconnected - reconnecting";setTimeout(()=>{if(!ws||ws.readyState===WebSocket.CLOSED)connect(name)},1600)};
-  ws.onerror=()=>{statusEl.textContent="Connection issue"};
+  ws.onclose=()=>{
+    clearTimeout(connectionTimeout);
+    statusEl.textContent="Disconnected";
+    if(!welcomed) join.classList.remove("hidden");
+    else setTimeout(()=>{if(!ws||ws.readyState===WebSocket.CLOSED)connect(name)},1600);
+  };
+  ws.onerror=()=>{
+    statusEl.textContent="Connection failed - try again";
+    if(!welcomed) join.classList.remove("hidden");
+  };
 }
 function updateLeaderboard(snapshot){
   const panel=document.getElementById("leaderboard");
@@ -106,7 +136,23 @@ function updateLeaderboard(snapshot){
   });
 }
 function send(type,extra={}){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type,...extra}))}
-document.getElementById("play").addEventListener("click",()=>connect(document.getElementById("nickname").value.trim()||"Player"));
+const playButton=document.getElementById("play");
+let playRequested=false;
+function startGame(event){
+  if(event){event.preventDefault();event.stopPropagation();}
+  if(playRequested || (ws && (ws.readyState===WebSocket.CONNECTING || ws.readyState===WebSocket.OPEN))) return;
+  playRequested=true;
+  playButton.disabled=true;
+  playButton.textContent="CONNECTING...";
+  join.classList.remove("hidden");
+  connect(document.getElementById("nickname").value.trim()||"Player");
+  const resetButton=()=>{if(!selfId){playRequested=false;playButton.disabled=false;playButton.textContent="PLAY";}};
+  setTimeout(resetButton,11000);
+}
+playButton.addEventListener("click",startGame);
+playButton.addEventListener("pointerup",event=>{
+  if(!playRequested) startGame(event);
+});
 
 const joy=document.getElementById("joystick"), stick=document.getElementById("stick");
 function sendMove(){ send("move",{dx:aim.x,dy:aim.y}); }
