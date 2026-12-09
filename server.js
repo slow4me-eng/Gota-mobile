@@ -58,9 +58,9 @@ function placeVirus(v, awayX=v.x, awayY=v.y) {
 }
 while(viruses.length<RULES.virusCount) viruses.push(makeVirus());
 
-function spawnPlayer(ws,name) {
+function spawnPlayer(ws,name,skin) {
   const x=rand(1200,WORLD.width-1200), y=rand(1200,WORLD.height-1200);
-  const p={id:id(),ws,name:String(name||"Player").slice(0,18),color:"hsl("+Math.floor(rand(0,360))+" 78% 58%)",
+  const p={id:id(),ws,name:String(name||"Player").slice(0,18),skin:skin==="skin2"?"skin2":"skin1",color:"hsl("+Math.floor(rand(0,360))+" 78% 58%)",
     cells:[makeCell(x,y,RULES.startMass)],aimX:x,aimY:y,lastSplit:0,lastEject:0,spawnedAt:Date.now()};
   players.set(p.id,p); return p;
 }
@@ -147,7 +147,7 @@ wss.on("connection",ws=>{
   ws.on("message",raw=>{
     let m;try{m=JSON.parse(raw.toString())}catch{return}
     if(m.type==="join" && !player) {
-      player=spawnPlayer(ws,m.name);
+      player=spawnPlayer(ws,m.name,m.skin);
       send(ws,JSON.stringify({type:"welcome",id:player.id,activeId:player.id,world:WORLD,maxCells:RULES.maxCells}));
       return;
     }
@@ -269,7 +269,7 @@ function update() {
     }
   }
 
-  const snapshot=list.map(p=>({id:p.id,name:p.name,color:p.color,score:Math.floor(totalMass(p)),
+  const snapshot=list.map(p=>({id:p.id,name:p.name,color:p.color,skin:p.skin,score:Math.floor(totalMass(p)),
     cells:p.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.boostX,vy:c.vy+c.boostY,mass:c.mass,r:radius(c.mass)}))}));
   const packet=JSON.stringify({type:"state",players:snapshot,food:ejected.map(e=>({id:e.id,x:e.x,y:e.y,r:e.r,color:"#b9f5ff"})),
     viruses:viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}))});
