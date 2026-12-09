@@ -12,7 +12,7 @@ const PORT = process.env.PORT || 3000;
 // growth comes from eating ejected mass, viruses and other players.
 const RULES = {
   tickRate: 30,
-  startMass: 10000,
+  startMass: 100000,
   maxCells: 256,
   minSplitMass: 36,
   eatRatio: 1.10,
@@ -60,8 +60,8 @@ while(viruses.length<RULES.virusCount) viruses.push(makeVirus());
 
 function spawnPlayer(ws,name,skin) {
   const x=rand(1200,WORLD.width-1200), y=rand(1200,WORLD.height-1200);
-  const p={id:id(),ws,name:String(name||"Player").slice(0,18),skin:skin==="skin2"?"skin2":"skin1",color:"hsl("+Math.floor(rand(0,360))+" 78% 58%)",
-    cells:[makeCell(x,y,RULES.startMass)],aimX:x,aimY:y,lastSplit:0,lastEject:0,spawnedAt:Date.now()};
+  const p={id:id(),ws,name:String(name||"Player").slice(0,18),color:"hsl("+Math.floor(rand(0,360))+" 78% 58%)",
+    cells:[makeCell(x,y,RULES.startMass)],aimX:x,aimY:y,moveX:0,moveY:0,lastSplit:0,lastEject:0,spawnedAt:Date.now()};
   players.set(p.id,p); return p;
 }
 function send(ws,data) {
@@ -153,13 +153,14 @@ wss.on("connection",ws=>{
     }
     if(!player)return;
     if(m.type==="move") {
-      if(m.stop) { player.moving=false; return; }
+      if(m.stop) { player.moving=false;player.moveX=0;player.moveY=0; return; }
       player.moving=true;
       const dx=Number(m.dx),dy=Number(m.dy);
       if(Number.isFinite(dx)&&Number.isFinite(dy)) {
         const len=Math.hypot(dx,dy)||1;
-        player.aimX=clamp(player.cells[0].x+dx/len*2000,0,WORLD.width);
-        player.aimY=clamp(player.cells[0].y+dy/len*2000,0,WORLD.height);
+        player.moveX=dx/len;player.moveY=dy/len;
+        player.aimX=clamp(player.cells[0].x+player.moveX*2000,0,WORLD.width);
+        player.aimY=clamp(player.cells[0].y+player.moveY*2000,0,WORLD.height);
       }
     } else if(m.type==="split") split(player,Number(m.x)||1,Number(m.y)||0,!!m.all);
     else if(m.type==="feed") ejectMass(player,Number(m.x)||1,Number(m.y)||0);
@@ -168,30 +169,31 @@ wss.on("connection",ws=>{
   ws.on("close",remove);ws.on("error",remove);
 });
 
-function moveCell(c,p,dt) {
-  const dx=p.moving?p.aimX-c.x:0,dy=p.moving?p.aimY-c.y:0,d=Math.hypot(dx,dy);
-  if(d>0.001) {
-    // Smaller cells are faster; movement is continuous and each cell steers
-    // independently toward the same aim point (no synthetic team formation).
-    const speed=22/Math.pow(Math.max(10,c.mass),0.18);
-    const desired=Math.min(speed,d);
-    const vx=dx/d*desired,vy=dy/d*desired;
-    const response=1-Math.pow(0.72,dt/TICK_MS);
-    c.vx+=(vx-c.vx)*response;c.vy+=(vy-c.vy)*response;
+function moveCell(c,p,dt,centerX,centerY) {
+  let dx=p.moving?p.moveX:0,dy=p.moving?p.moveY:0;
+  // Shared movement plus a spring toward the group's centre prevents long trailing chains.
+  const cx=centerX-c.x,cy=centerY-c.y,dist=Math.hypot(cx,cy);
+  if(dist>90){const pull=Math.min(0.85,(dist-90)/520);dx+=cx/(dist||1)*pull;dy+=cy/(dist||1)*pull;}
+  const len=Math.hypot(dx,dy);
+  if(len>0.001){
+    dx/=len;dy/=len;
+    const speed=22/Math.pow(Math.max(10,totalMass(p)),0.18);
+    const response=1-Math.pow(0.58,dt/TICK_MS);
+    c.vx+=(dx*speed-c.vx)*response;c.vy+=(dy*speed-c.vy)*response;
   }
   c.x=clamp(c.x+c.vx*dt/TICK_MS+c.boostX*dt/TICK_MS,radius(c.mass),WORLD.width-radius(c.mass));
   c.y=clamp(c.y+c.vy*dt/TICK_MS+c.boostY*dt/TICK_MS,radius(c.mass),WORLD.height-radius(c.mass));
-  const decay=Math.pow(0.90,dt/TICK_MS);
-  c.boostX*=decay;c.boostY*=decay;
-  const friction=p.moving?0.985:0.78;
-  c.vx*=Math.pow(friction,dt/TICK_MS);c.vy*=Math.pow(friction,dt/TICK_MS);
+  const decay=Math.pow(0.84,dt/TICK_MS);c.boostX*=decay;c.boostY*=decay;
+  const friction=p.moving?0.985:0.72;c.vx*=Math.pow(friction,dt/TICK_MS);c.vy*=Math.pow(friction,dt/TICK_MS);
 }
 function update() {
   const now=Date.now(),dt=clamp(now-lastTick,1,50);lastTick=now;
   const list=[...players.values()];
   for(const p of list) {
+    const centerX=p.cells.reduce((sum,c)=>sum+c.x,0)/Math.max(1,p.cells.length);
+    const centerY=p.cells.reduce((sum,c)=>sum+c.y,0)/Math.max(1,p.cells.length);
     for(const c of p.cells) {
-      moveCell(c,p,dt);
+      moveCell(c,p,dt,centerX,centerY);
       if(c.mass>RULES.massDecayStart) c.mass*=Math.pow(1-RULES.massDecayPerSecond,dt/1000);
     }
   }
@@ -269,7 +271,7 @@ function update() {
     }
   }
 
-  const snapshot=list.map(p=>({id:p.id,name:p.name,color:p.color,skin:p.skin,score:Math.floor(totalMass(p)),
+  const snapshot=list.map(p=>({id:p.id,name:p.name,color:p.color,score:Math.floor(totalMass(p)),
     cells:p.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.boostX,vy:c.vy+c.boostY,mass:c.mass,r:radius(c.mass)}))}));
   const packet=JSON.stringify({type:"state",players:snapshot,food:ejected.map(e=>({id:e.id,x:e.x,y:e.y,r:e.r,color:"#b9f5ff"})),
     viruses:viruses.map(v=>({id:v.id,x:v.x,y:v.y,r:v.r,mass:v.mass,spikes:v.spikes}))});
