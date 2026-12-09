@@ -183,7 +183,8 @@ function moveCell(c,p,dt) {
   c.y=clamp(c.y+c.vy*dt/TICK_MS+c.boostY*dt/TICK_MS,radius(c.mass),WORLD.height-radius(c.mass));
   const decay=Math.pow(0.90,dt/TICK_MS);
   c.boostX*=decay;c.boostY*=decay;
-  c.vx*=Math.pow(0.985,dt/TICK_MS);c.vy*=Math.pow(0.985,dt/TICK_MS);
+  const friction=p.moving?0.985:0.78;
+  c.vx*=Math.pow(friction,dt/TICK_MS);c.vy*=Math.pow(friction,dt/TICK_MS);
 }
 function update() {
   const now=Date.now(),dt=clamp(now-lastTick,1,50);lastTick=now;
@@ -260,7 +261,13 @@ function update() {
       }
     }
   }
-  if(dead.size)for(const p of list)p.cells=p.cells.filter(c=>!dead.has(c));
+  if(dead.size)for(const p of list){
+    p.cells=p.cells.filter(c=>!dead.has(c));
+    if(!p.cells.length){
+      const x=rand(1200,WORLD.width-1200),y=rand(1200,WORLD.height-1200);
+      p.cells.push(makeCell(x,y,RULES.startMass));p.aimX=x;p.aimY=y;p.moving=false;p.spawnedAt=now;
+    }
+  }
 
   const snapshot=list.map(p=>({id:p.id,name:p.name,color:p.color,score:Math.floor(totalMass(p)),
     cells:p.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.boostX,vy:c.vy+c.boostY,mass:c.mass,r:radius(c.mass)}))}));
