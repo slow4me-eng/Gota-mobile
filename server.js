@@ -12,12 +12,12 @@ const PORT = process.env.PORT || 3000;
 // growth comes from eating ejected mass, viruses and other players.
 const RULES = {
   tickRate: 30,
-  startMass: 10,
+  startMass: 10000,
   maxCells: 256,
   minSplitMass: 36,
   eatRatio: 1.10,
-  ejectCost: 12,
-  ejectMass: 16,
+  ejectCost: 200,
+  ejectMass: 200,
   ejectSpeed: 26,
   ejectCooldown: 100,
   splitSpeed: 34,
@@ -25,7 +25,7 @@ const RULES = {
   virusMass: 100,
   virusPopMass: 120,
   virusFeedCount: 7,
-  virusCount: 40,
+  virusCount: 20,
   mergeBaseMs: 30000,
   massDecayStart: 500,
   massDecayPerSecond: 0.0021
