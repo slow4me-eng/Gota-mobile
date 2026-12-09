@@ -72,6 +72,7 @@ function connect(name){
 function updateLeaderboard(snapshot){
   const panel=document.getElementById("leaderboard");
   if(!panel)return;
+  panel.classList.remove("hidden");
   const list=panel.querySelector(".leaderboard-list");
   const grouped=new Map();
   for(const p of snapshot){
