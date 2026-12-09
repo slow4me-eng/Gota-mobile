@@ -553,7 +553,7 @@ function update() {
     }if(eaten)break;}
   }
   const playerSnapshot = list.map(q => ({
-    id:q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
+    id:q.id, groupId:q.groupId || q.id, name:q.name, color:q.color, score:Math.floor(totalMass(q)),
     isBot:!!q.isBot, ownerId:q.ownerId || null,
     cells:q.cells.map(c=>({id:c.id,x:c.x,y:c.y,vx:c.vx+c.launchVx,vy:c.vy+c.launchVy,mass:c.mass,r:radius(c.mass)}))
   }));
