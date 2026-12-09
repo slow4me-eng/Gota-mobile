@@ -62,12 +62,37 @@ function connect(name){
       }
       food=m.food;
       viruses=m.viruses||[];
+      updateLeaderboard(currentPlayers);
       const me=currentPlayers.find(p=>p.id===activeId);
       if(me) scoreEl.textContent="MASS "+me.score;
     }
   };
   ws.onclose=()=>{statusEl.textContent="Disconnected - reconnecting";setTimeout(()=>{if(!ws||ws.readyState===WebSocket.CLOSED)connect(name)},1600)};
   ws.onerror=()=>{statusEl.textContent="Connection issue"};
+}
+function updateLeaderboard(snapshot){
+  const panel=document.getElementById("leaderboard");
+  if(!panel)return;
+  const list=panel.querySelector(".leaderboard-list");
+  const grouped=new Map();
+  for(const p of snapshot){
+    if(p.isBot)continue;
+    const key=p.groupId||p.id;
+    let entry=grouped.get(key);
+    if(!entry){entry={id:key,name:p.name||"Player",mass:0};grouped.set(key,entry);}
+    entry.mass+=Number(p.score)||0;
+  }
+  const top=[...grouped.values()].sort((a,b)=>b.mass-a.mass).slice(0,5);
+  const ownGroup=(snapshot.find(p=>p.id===selfId)||{}).groupId||selfId;
+  list.replaceChildren();
+  top.forEach((entry,index)=>{
+    const row=document.createElement("div");
+    row.className="leaderboard-row"+(entry.id===ownGroup?" you":"");
+    const rank=document.createElement("span");rank.className="leaderboard-rank";rank.textContent=String(index+1);
+    const name=document.createElement("span");name.className="leaderboard-name";name.textContent=entry.name;
+    const mass=document.createElement("span");mass.className="leaderboard-mass";mass.textContent=entry.mass.toLocaleString();
+    row.append(rank,name,mass);list.appendChild(row);
+  });
 }
 function send(type,extra={}){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type,...extra}))}
 document.getElementById("switchPlayer").addEventListener("click",()=>send("switch"));
@@ -119,7 +144,7 @@ function bindTapButton(id,callback,repeatMs=0){
 bindTapButton("split",()=>act("split",false));
 bindTapButton("maxsplit",()=>act("split",true));
 bindTapButton("zoomIn",()=>{zoomFactor=Math.min(2.4,zoomFactor*1.18)});
-bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.45,zoomFactor/1.18)});
+bindTapButton("zoomOut",()=>{zoomFactor=Math.max(.12,zoomFactor/1.18)});
 
 
 
