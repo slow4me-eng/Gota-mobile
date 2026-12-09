@@ -4,7 +4,6 @@ const join = document.getElementById("join");
 const controls = document.getElementById("controls");
 const statusEl = document.getElementById("status");
 const scoreEl = document.getElementById("score");
-let selectedSkin="skin1";
 let ws, selfId = null, activeId = null, world = {width:9000,height:9000}, players = [], food = [], viruses = [], camera = {x:4500,y:4500,scale:1};
 let aim = {x:1,y:0}, joystickActive = false, joystickPointer = null, lastMoveSend = 0;
 let target = {x:4500,y:4500};
@@ -41,16 +40,6 @@ window.addEventListener("orientationchange",()=>setTimeout(resize,120),{passive:
 if(window.visualViewport) window.visualViewport.addEventListener("resize",resize,{passive:true});
 resize();
 
-const skinImages={skin1:new Image(),skin2:new Image()};
-skinImages.skin1.src=document.querySelector('[data-skin="skin1"] img').src;skinImages.skin2.src=document.querySelector('[data-skin="skin2"] img').src;
-document.querySelectorAll(".skin-option").forEach(button=>{
-  button.addEventListener("click",()=>{
-    selectedSkin=button.dataset.skin;
-    document.querySelectorAll(".skin-option").forEach(option=>{
-      const chosen=option===button;option.classList.toggle("selected",chosen);option.setAttribute("aria-pressed",String(chosen));
-    });
-  });
-});
 function connect(name){
   const scheme=location.protocol==="https:"?"wss":"ws";
   statusEl.textContent="Connecting...";
@@ -70,7 +59,7 @@ function connect(name){
   },10000);
   ws.onopen=()=>{
     statusEl.textContent="Joining...";
-    ws.send(JSON.stringify({type:"join",name,skin:selectedSkin}));
+    ws.send(JSON.stringify({type:"join",name}));
   };
   ws.onmessage=e=>{
     let m;try{m=JSON.parse(e.data)}catch{return}
@@ -314,9 +303,7 @@ function draw(){
     const angle=speed>0.35?Math.atan2(c.vy,c.vx):0;
     ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);ctx.scale(squash,1/squash);
     ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.closePath();
-    const skin=skinImages[p.skin];
-    if(skin&&skin.complete&&skin.naturalWidth){ctx.save();ctx.clip();ctx.drawImage(skin,-r,-r,r*2,r*2);ctx.restore();}
-    else {ctx.fillStyle=p.color;ctx.fill();}
+    ctx.fillStyle=p.color;ctx.fill();
     ctx.lineWidth=Math.max(1.5,r*.045);ctx.strokeStyle=(p.id===activeId && p.id===selfId)?"#35bfff":"#ffffffbb";ctx.shadowColor=p.id===activeId?"#159dff":"transparent";ctx.shadowBlur=p.id===activeId?Math.min(14,r*.12):0;ctx.stroke();ctx.shadowBlur=0;
     ctx.restore();
     if(p.id===selfId && p.id===activeId && r>9){
