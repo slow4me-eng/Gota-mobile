@@ -25,9 +25,13 @@ Open Tubeyube.xcodeproj in Xcode on a Mac, select an iPhone simulator or device,
 
 A physical iPhone install requires code signing. A free Apple ID can be used for limited local development signing in Xcode. App Store and TestFlight distribution require Apple Developer Program membership.
 
+## Architecture research
+
+See [BRAVE_RESEARCH.md](./BRAVE_RESEARCH.md) for a review of Brave's public iOS Playlist/background-audio architecture, the relevant source files, YouTube policy boundaries, and the recommended Tubeyube design.
+
 ## Next steps
 
-1. Compile and fix any Xcode or signing issues.
-2. Test background playback, lock-screen controls, interruptions, and AirPods on a real iPhone.
+1. Compile and fix any Xcode or signing issues on a Mac.
+2. Test permitted direct-stream background playback, lock-screen controls, interruptions, and AirPods on a real iPhone.
 3. Add discovery for audio sources that explicitly permit third-party playback.
-4. Keep YouTube playback inside the official YouTube experience unless YouTube grants written approval for a different integration.
+4. Keep YouTube playback in its normal visible/official player unless YouTube grants written approval for another integration.
