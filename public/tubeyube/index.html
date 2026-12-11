@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101014">
+<meta name="description" content="Tubeyube is a simple YouTube video listening companion.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Tubeyube - YouTube listening companion</title>
 <style>
 :root{color-scheme:dark;--bg:#101014;--panel:#1b1b22;--muted:#a3a3ad;--red:#ff3434;--line:#303039}
@@ -27,7 +29,7 @@ footer{text-align:center;color:#777;font-size:11px;padding:24px 0 8px}
 <form class="search" id="urlForm"><input id="url" autocomplete="url" placeholder="Paste a YouTube link…" aria-label="YouTube link"><button class="btn" type="submit">Play</button></form>
 <div class="hint">Tip: use Share → Copy Link in YouTube, then paste it here.</div>
 <div class="player" id="player"><div class="placeholder"><b>▶ Tubeyube player</b>Your video will appear here</div></div>
-<div class="controls"><div class="now"><strong id="title">Nothing playing</strong><small id="status" role="status">Ready when you are</small></div><div class="actions"><button class="round" id="save" type="button" title="Save favourite" aria-label="Save favourite">♡</button><button class="round" id="yt" type="button" title="Open on YouTube" aria-label="Open on YouTube">↗</button></div></div>
+<div class="controls"><div class="now"><strong id="title">Nothing playing</strong><small id="status" role="status">Ready when you are</small></div><div class="actions"><button class="round" id="save" type="button" title="Save favourite" aria-label="Save favourite" aria-pressed="false">♡</button><button class="round" id="yt" type="button" title="Open on YouTube" aria-label="Open on YouTube">↗</button></div></div>
 <div class="section"><h2>Search YouTube</h2><small>Opens YouTube results</small></div>
 <form class="search" id="searchForm"><input id="query" placeholder="Search songs, podcasts, videos…" aria-label="Search YouTube"><button class="btn secondary" type="submit">Search</button></form>
 <div class="section"><h2>Favourites</h2><small id="count">0 saved</small></div>
@@ -42,23 +44,30 @@ const byId=id=>document.getElementById(id);
 let current=null;
 function setStatus(message){byId("status").textContent=message;}
 function videoId(raw){
+  const value=String(raw||"").trim();
+  if(!value) return null;
+  // A bare YouTube ID is valid only when it has the exact expected shape.
+  const valid=id=>typeof id==="string" && /^[A-Za-z0-9_-]{11}$/.test(id);
+  if(valid(value)) return value;
   try{
-    const value=raw.trim();
-    // Accept a complete YouTube URL, including www/mobile variants.
-    const u=new URL(value);
+    // Accept pasted URLs with or without the https:// prefix, but never trust
+    // an arbitrary host or an ID with extra path/query characters.
+    const candidate=/^[a-z]+:\/\//i.test(value)?value:"https://"+value;
+    const u=new URL(candidate);
+    if(u.protocol!=="https:" && u.protocol!=="http:") return null;
     let host=u.hostname.toLowerCase();
     if(host.startsWith("www.")) host=host.slice(4);
-    if(host==="youtu.be") return u.pathname.split("/").filter(Boolean)[0]||null;
-    if(host==="youtube.com"||host==="m.youtube.com"||host==="youtube-nocookie.com"){
-      if(u.pathname==="/watch") return u.searchParams.get("v");
-      const parts=u.pathname.split("/").filter(Boolean);
-      if(parts.length>=2 && ["embed","shorts","live"].includes(parts[0])) return parts[1];
+    let id=null;
+    if(host==="youtu.be") id=u.pathname.split("/").filter(Boolean)[0]||null;
+    else if(["youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com"].includes(host)){
+      if(u.pathname==="/watch") id=u.searchParams.get("v");
+      else {
+        const parts=u.pathname.split("/").filter(Boolean);
+        if(parts.length>=2 && ["embed","shorts","live"].includes(parts[0])) id=parts[1];
+      }
     }
-  }catch(e){}
-  // Also accept a bare 11-character YouTube video ID.
-  const bare=raw.trim();
-  if(/^[A-Za-z0-9_-]{11}$/.test(bare)) return bare;
-  return null;
+    return valid(id)?id:null;
+  }catch(e){return null;}
 }
 function loadVideo(raw,label){
   const id=videoId(raw);
@@ -68,6 +77,8 @@ function loadVideo(raw,label){
   frame.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(id)+"?playsinline=1&rel=0";
   frame.title="YouTube video player";
   frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+  frame.referrerPolicy="strict-origin-when-cross-origin";
+  frame.loading="eager";
   frame.allowFullscreen=true;
   byId("player").replaceChildren(frame);
   byId("title").textContent=current.title;
@@ -75,16 +86,35 @@ function loadVideo(raw,label){
   byId("url").value=current.url;
   updateSaveButton();
 }
-function readFavs(){try{const x=JSON.parse(localStorage.getItem("tubeyube-favs")||"[]");return Array.isArray(x)?x:[]}catch(e){return []}}
-function writeFavs(items){try{localStorage.setItem("tubeyube-favs",JSON.stringify(items));renderFavs();}catch(e){setStatus("Browser storage is unavailable for favourites.");}}
-function updateSaveButton(){const saved=current&&readFavs().some(v=>v.id===current.id);byId("save").textContent=saved?"♥":"♡";}
+function readFavs(){
+ try{
+  const x=JSON.parse(localStorage.getItem("tubeyube-favs")||"[]");
+  if(!Array.isArray(x)) return [];
+  // Rebuild records from validated IDs; ignore malformed legacy storage.
+  return x.filter(v=>v&&/^[A-Za-z0-9_-]{11}$/.test(String(v.id||""))).slice(0,100).map(v=>({
+   id:v.id,url:"https://www.youtube.com/watch?v="+encodeURIComponent(v.id),
+   title:typeof v.title==="string"?v.title.slice(0,180):"YouTube video"
+  }));
+ }catch(e){return [];}
+}
+function writeFavs(items){
+ try{localStorage.setItem("tubeyube-favs",JSON.stringify(items.slice(0,100)));renderFavs();updateSaveButton();return true;}
+ catch(e){setStatus("Browser storage is unavailable for favourites.");return false;}
+}
+function updateSaveButton(){
+ const saved=!!(current&&readFavs().some(v=>v.id===current.id));
+ byId("save").textContent=saved?"♥":"♡";
+ byId("save").setAttribute("aria-pressed",String(saved));
+ byId("save").setAttribute("aria-label",saved?"Remove saved video":"Save favourite");
+}
 function renderFavs(){
  const items=readFavs();byId("count").textContent=items.length+" saved";
  const root=byId("favorites");root.replaceChildren();
  if(!items.length){const empty=document.createElement("div");empty.className="placeholder";empty.textContent="Your saved videos will show up here.";root.append(empty);return;}
  items.forEach(v=>{
   const row=document.createElement("div");row.className="item";
-  const thumb=document.createElement("div");thumb.className="thumb";thumb.textContent="▶";
+  const thumb=document.createElement("div");thumb.className="thumb";
+  const image=document.createElement("img");image.src="https://i.ytimg.com/vi/"+encodeURIComponent(v.id)+"/hqdefault.jpg";image.alt="";image.loading="lazy";image.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:8px";image.onerror=()=>{image.remove();thumb.textContent="▶";};thumb.append(image);
   const details=document.createElement("div");details.className="details";
   const name=document.createElement("b");name.textContent=v.title||"YouTube video";
   const caption=document.createElement("small");caption.textContent="YouTube video";
