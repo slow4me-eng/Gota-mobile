@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import MediaPlayer
+import UIKit
 
 @MainActor
 final class AudioPlayerModel: ObservableObject {
