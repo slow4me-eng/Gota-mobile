@@ -1,171 +1,169 @@
 import SwiftUI
+import WebKit
 import AVFoundation
-import MediaPlayer
-import UIKit
+import Combine
 
 @MainActor
-final class AudioPlayerModel: ObservableObject {
-    @Published var urlText = ""
-    @Published var title = "Nothing playing"
-    @Published var status = "Paste a direct audio stream URL you own or are licensed to play."
-    @Published var isPlaying = false
-    private var player: AVPlayer?
+final class BrowserStore: ObservableObject {
+    @Published var address = "https://www.youtube.com"
+    @Published var pageTitle = "Tubeyube"
+    @Published var isLoading = false
+    @Published var canGoBack = false
+    @Published var canGoForward = false
+    @Published var message = "Browse normally. Background playback depends on the website and iOS."
+
+    let webView: WKWebView
+    private var navigationDelegate: BrowserNavigationDelegate!
 
     init() {
-        configureAudioSession()
-        configureRemoteCommands()
-    }
-
-    func playURL() {
-        guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-              url.host != nil else {
-            status = "Enter a valid http or https audio-stream URL."
-            return
-        }
-        player?.pause()
-        player = AVPlayer(playerItem: AVPlayerItem(url: url))
-        title = url.deletingPathExtension().lastPathComponent
-        if title.isEmpty { title = url.host ?? "Tubeyube stream" }
-        player?.play()
-        isPlaying = true
-        status = "Playing. You can lock your phone or switch apps."
-        publishNowPlaying()
-    }
-
-    func togglePlayback() {
-        guard let player else {
-            status = "Add a supported audio URL first."
-            return
-        }
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-            status = "Paused"
-        } else {
-            player.play()
-            isPlaying = true
-            status = "Playing in the foreground or background."
-        }
-        publishNowPlaying()
-    }
-
-    func stop() {
-        player?.pause()
-        player = nil
-        isPlaying = false
-        title = "Nothing playing"
-        status = "Stopped"
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-    }
-
-    private func configureAudioSession() {
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        navigationDelegate = BrowserNavigationDelegate(store: self)
+        webView.navigationDelegate = navigationDelegate
         do {
+            // Standard iOS playback session. This is not a YouTube background-play bypass.
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            status = "Audio setup failed: \(error.localizedDescription)"
+            message = "Audio session setup: \(error.localizedDescription)"
         }
+        load("https://www.youtube.com")
     }
 
-    private func configureRemoteCommands() {
-        let commands = MPRemoteCommandCenter.shared()
-        commands.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in
-                self?.player?.play()
-                self?.isPlaying = true
-                self?.publishNowPlaying()
-            }
-            return .success
+    func loadAddress() {
+        let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return }
+        let candidate: String
+        if input.contains(" ") {
+            let query = input.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? input
+            candidate = "https://www.google.com/search?q=\(query)"
+        } else if input.contains("://") {
+            candidate = input
+        } else if input.contains(".") {
+            candidate = "https://\(input)"
+        } else {
+            let query = input.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? input
+            candidate = "https://www.google.com/search?q=\(query)"
         }
-        commands.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in
-                self?.player?.pause()
-                self?.isPlaying = false
-                self?.publishNowPlaying()
-            }
-            return .success
+        guard let url = URL(string: candidate),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host != nil else {
+            message = "That address is not valid."
+            return
         }
-        commands.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.togglePlayback() }
-            return .success
-        }
+        load(url.absoluteString)
     }
 
-    private func publishNowPlaying() {
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: "Tubeyube",
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
-        ]
+    func load(_ value: String) {
+        guard let url = URL(string: value) else { return }
+        address = value
+        webView.load(URLRequest(url: url))
+    }
+
+    func goBack() { if webView.canGoBack { webView.goBack() } }
+    func goForward() { if webView.canGoForward { webView.goForward() } }
+    func reload() { webView.reload() }
+    func stop() { webView.stopLoading() }
+    func home() { load("https://www.youtube.com") }
+
+    fileprivate func refreshState() {
+        address = webView.url?.absoluteString ?? address
+        pageTitle = webView.title ?? "Tubeyube"
+        isLoading = webView.isLoading
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
     }
 }
 
+@MainActor
+private final class BrowserNavigationDelegate: NSObject, WKNavigationDelegate {
+    weak var store: BrowserStore?
+    init(store: BrowserStore) { self.store = store }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        store?.refreshState()
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        store?.refreshState()
+        store?.message = "Page loaded. Keep media visible and use the site's normal player controls."
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        store?.refreshState()
+        store?.message = error.localizedDescription
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        store?.refreshState()
+        store?.message = error.localizedDescription
+    }
+}
+
+private struct BrowserSurface: UIViewRepresentable {
+    let webView: WKWebView
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
 struct ContentView: View {
-    @StateObject private var model = AudioPlayerModel()
+    @StateObject private var browser = BrowserStore()
+    @State private var showInfo = false
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.04, green: 0.05, blue: 0.10), Color(red: 0.10, green: 0.06, blue: 0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "waveform").font(.system(size: 24, weight: .bold)).foregroundStyle(.purple)
-                        Text("tubeyube").font(.system(size: 30, weight: .bold, design: .rounded))
-                        Spacer()
-                        Text("iOS").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 6).background(.white.opacity(0.10), in: Capsule())
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Listen without staying on screen").font(.system(size: 25, weight: .bold, design: .rounded))
-                        Text("Native background audio and lock-screen controls for audio sources that permit it.").foregroundStyle(.white.opacity(0.68))
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("AUDIO STREAM URL").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.55))
-                        TextField("https://example.com/audio.mp3", text: $model.urlText)
-                            .textInputAutocapitalization(.never).keyboardType(.URL).autocorrectionDisabled()
-                            .padding(15).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                        Button(action: model.playURL) {
-                            Label("Play audio", systemImage: "play.fill").font(.headline)
-                                .frame(maxWidth: .infinity).padding(16)
-                                .background(Color.purple, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain)
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("NOW PLAYING").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.55))
-                        HStack(spacing: 14) {
-                            Image(systemName: "waveform.circle.fill").font(.system(size: 46)).foregroundStyle(.purple)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(model.title).font(.headline).lineLimit(1)
-                                Text("Tubeyube audio").font(.caption).foregroundStyle(.white.opacity(0.55))
-                            }
-                            Spacer()
-                        }
-                        HStack(spacing: 12) {
-                            Button(action: model.togglePlayback) {
-                                Label(model.isPlaying ? "Pause" : "Resume", systemImage: model.isPlaying ? "pause.fill" : "play.fill")
-                                    .frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                            }
-                            Button(action: model.stop) {
-                                Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity).padding(14)
-                                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                            }
-                        }
-                        Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.62))
-                    }.padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("YouTube").font(.headline)
-                        Text("YouTube videos open in the official YouTube app. Tubeyube does not hide the video or bypass YouTube background-play restrictions.")
-                            .font(.footnote).foregroundStyle(.white.opacity(0.65))
-                        Button {
-                            if let url = URL(string: "https://www.youtube.com") { UIApplication.shared.open(url) }
-                        } label: {
-                            Label("Open YouTube", systemImage: "arrow.up.right.square")
-                                .frame(maxWidth: .infinity).padding(14).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                        }.buttonStyle(.plain)
-                    }.padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                }.padding(22)
+        VStack(spacing: 0) {
+            HStack(spacing: 9) {
+                Image(systemName: "waveform").font(.system(size: 23, weight: .bold)).foregroundStyle(.purple)
+                Text("tubeyube").font(.system(size: 27, weight: .bold, design: .rounded))
+                Spacer()
+                Button { showInfo = true } label: {
+                    Image(systemName: "info.circle").font(.title3).foregroundStyle(.white.opacity(0.75))
+                }
+            }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+
+            HStack(spacing: 8) {
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.green)
+                TextField("Search or enter website", text: $browser.address)
+                    .font(.subheadline).textInputAutocapitalization(.never)
+                    .keyboardType(.URL).autocorrectionDisabled()
+                    .submitLabel(.go).onSubmit { browser.loadAddress() }
+                Button { browser.loadAddress() } label: {
+                    Image(systemName: "arrow.right.circle.fill").font(.title2).foregroundStyle(.purple)
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 11)
+                .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+                .padding(.horizontal, 12).padding(.bottom, 9)
+
+            ZStack(alignment: .top) {
+                BrowserSurface(webView: browser.webView)
+                if browser.isLoading {
+                    ProgressView().tint(.purple).padding(8)
+                        .background(.ultraThinMaterial, in: Capsule()).padding(.top, 8)
+                }
             }
+
+            HStack(spacing: 0) {
+                browserButton("chevron.left", enabled: browser.canGoBack) { browser.goBack() }
+                browserButton("chevron.right", enabled: browser.canGoForward) { browser.goForward() }
+                browserButton("house", enabled: true) { browser.home() }
+                browserButton(browser.isLoading ? "xmark" : "arrow.clockwise", enabled: true) {
+                    if browser.isLoading { browser.stop() } else { browser.reload() }
+                }
+                browserButton("list.bullet", enabled: true) { showInfo = true }
+            }.padding(.top, 9).padding(.bottom, 7).background(Color(red: 0.07, green: 0.06, blue: 0.12))
         }
+        .background(Color(red: 0.04, green: 0.04, blue: 0.08))
+        .preferredColorScheme(.dark)
+        .alert("Tubeyube playback", isPresented: $showInfo) {
+            Button("Got it", role: .cancel) {}
+        } message: {
+            Text("Tubeyube is now a native browser prototype. It uses iOS web playback and an audio session, but iOS and individual websites decide whether web media continues in the background. YouTube's rules prohibit third-party API clients from enabling background playback or separating audio from video. Tubeyube does not hide the player, extract audio, or block ads.")
+        }
+    }
+
+    private func browserButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                .foregroundStyle(enabled ? .white : .white.opacity(0.25))
+                .frame(maxWidth: .infinity).contentShape(Rectangle())
+        }.disabled(!enabled)
     }
 }
