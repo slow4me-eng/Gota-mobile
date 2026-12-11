@@ -1,37 +1,39 @@
 # Tubeyube iOS app
 
-This native iOS scaffold is separate from the existing Gota game and website.
+A native SwiftUI browser prototype, kept separate from the existing Gota game and website.
 
-## Included
+## Current prototype
 
-- SwiftUI iPhone interface.
-- AVPlayer for direct HTTP(S) audio stream URLs.
-- Playback audio session and iOS background audio capability.
-- Lock-screen / Control Center play and pause commands with Now Playing metadata.
-- Button to open YouTube in its official app/site.
+- Native iOS browser shell built with WKWebView.
+- Address/search bar with Google search fallback.
+- Back, forward, home, reload, and stop controls.
+- Opens YouTube in its normal visible website player.
+- Configures the standard iOS playback audio session and declares the audio background mode.
+- No hidden player, YouTube audio extraction, ad blocking, or media downloading.
 
-## YouTube limitation
+## Important background-playback limitation
 
-This app intentionally does not play YouTube videos in a hidden/background player, extract YouTube audio, cache YouTube media, or remove video/ad/player functionality. YouTube's Developer Policies prohibit API clients from enabling background playback and from separating audio from video. See:
+The audio session and background-mode declaration are necessary app capabilities, not a guarantee that every website's media will continue in the background. WKWebView and the website control their own playback behaviour. This prototype does not inject scripts to defeat page visibility checks or force YouTube to continue.
+
+YouTube's Developer Policies prohibit API clients from enabling background playback, separating audio from video, caching audiovisual content, or modifying player/ad functionality. See:
 
 - https://developers.google.com/youtube/terms/developer-policies/
 - https://developers.google.com/youtube/terms/developer-policies-guide
 
-Background playback in this build is for direct audio streams that the user owns or is licensed to play, not YouTube URLs. YouTube links open in the official YouTube app/site.
+Brave's implementation is a useful technical reference, but it is a full native browser with browser-engine integration and a dedicated Playlist subsystem. Its existence does not establish that the same YouTube behaviour is permitted for every third-party app.
 
 ## Build and install
 
-Open Tubeyube.xcodeproj in Xcode on a Mac, select an iPhone simulator or device, then build. This project has not yet been compiled or device-tested here.
+Open `Tubeyube.xcodeproj` in Xcode on a Mac, select an iPhone simulator or device, then build. This project has not yet been compiled or device-tested.
 
 A physical iPhone install requires code signing. A free Apple ID can be used for limited local development signing in Xcode. App Store and TestFlight distribution require Apple Developer Program membership.
 
-## Architecture research
+## Next engineering steps
 
-See [BRAVE_RESEARCH.md](./BRAVE_RESEARCH.md) for a review of Brave's public iOS Playlist/background-audio architecture, the relevant source files, YouTube policy boundaries, and the recommended Tubeyube design.
+1. Compile with a current Xcode release and resolve any project/build issues.
+2. Test ordinary, permitted web media on a physical iPhone with the screen locked.
+3. Test lock-screen/Control Center controls, AirPods, calls, Siri, and audio interruptions.
+4. Add a Playlist for sources that explicitly permit third-party playback and background audio.
+5. Keep YouTube in its normal visible player unless YouTube grants written approval for another integration.
 
-## Next steps
-
-1. Compile and fix any Xcode or signing issues on a Mac.
-2. Test permitted direct-stream background playback, lock-screen controls, interruptions, and AirPods on a real iPhone.
-3. Add discovery for audio sources that explicitly permit third-party playback.
-4. Keep YouTube playback in its normal visible/official player unless YouTube grants written approval for another integration.
+See [BRAVE_RESEARCH.md](./BRAVE_RESEARCH.md) for the public-source architecture review.
