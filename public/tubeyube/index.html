@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101014">
+<title>Tubeyube - YouTube listening companion</title>
+<style>
+:root{color-scheme:dark;--bg:#101014;--panel:#1b1b22;--muted:#a3a3ad;--red:#ff3434;--line:#303039}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#3a151b 0,transparent 48%),var(--bg);color:#fff;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px calc(22px + env(safe-area-inset-bottom))}
+main{max-width:760px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;padding:18px 2px 22px}.brand{font-size:27px;font-weight:850;letter-spacing:-1.3px}.brand span{color:var(--red)}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:7px 10px}
+h1{font-size:25px;letter-spacing:-.7px;margin:10px 0 6px}.sub{color:var(--muted);margin:0 0 20px;line-height:1.45}
+.search{display:flex;gap:8px;background:var(--panel);padding:7px;border:1px solid var(--line);border-radius:16px}.search input{min-width:0;flex:1;background:transparent;border:0;outline:0;color:white;padding:10px;font-size:15px}.btn{border:0;border-radius:12px;padding:11px 15px;background:var(--red);color:white;font-weight:750;cursor:pointer}.btn.secondary{background:#303039}.btn:active,.round:active{transform:scale(.97)}button{touch-action:manipulation}
+.hint{font-size:12px;color:var(--muted);margin:9px 3px 20px}
+.player{background:#000;border-radius:18px;overflow:hidden;border:1px solid #333;aspect-ratio:16/9;display:grid;place-items:center}.player iframe{width:100%;height:100%;border:0}.placeholder{text-align:center;color:#aaa;padding:20px}.placeholder b{display:block;color:white;font-size:17px;margin-bottom:6px}
+.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 2px 25px}.now{min-width:0}.now strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.now small{color:var(--muted)}.actions{display:flex;gap:8px}.round{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:#fff;font-size:18px;cursor:pointer}
+.section{display:flex;justify-content:space-between;align-items:center;margin:20px 2px 12px}.section h2{font-size:17px;margin:0}.section small{color:var(--muted)}
+.items{display:grid;gap:9px}.item{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);padding:11px;border-radius:14px}.thumb{width:62px;height:45px;border-radius:8px;background:#303039;display:grid;place-items:center;color:#fff;flex:none}.details{flex:1;min-width:0}.details b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.details small{color:var(--muted)}.item button{background:transparent;border:0;color:#fff;font-size:18px;padding:8px;cursor:pointer}
+.notice{background:#241c1d;border:1px solid #563033;color:#e8cacc;border-radius:13px;padding:12px 14px;font-size:12px;line-height:1.5;margin-top:18px}
+footer{text-align:center;color:#777;font-size:11px;padding:24px 0 8px}
+@media(max-width:420px){.tag{font-size:9px}.search{gap:5px}.btn{padding:10px 12px}.controls{align-items:flex-start}}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="brand">tube<span>yube</span></div><div class="tag">YOUR VIDEO PLAYER</div></header>
+<h1>Listen to what you love.</h1><p class="sub">Find a video on YouTube, paste its link, and play it here.</p>
+<form class="search" id="urlForm"><input id="url" autocomplete="url" placeholder="Paste a YouTube link…" aria-label="YouTube link"><button class="btn" type="submit">Play</button></form>
+<div class="hint">Tip: use Share → Copy Link in YouTube, then paste it here.</div>
+<div class="player" id="player"><div class="placeholder"><b>▶ Tubeyube player</b>Your video will appear here</div></div>
+<div class="controls"><div class="now"><strong id="title">Nothing playing</strong><small id="status" role="status">Ready when you are</small></div><div class="actions"><button class="round" id="save" type="button" title="Save favourite" aria-label="Save favourite">♡</button><button class="round" id="yt" type="button" title="Open on YouTube" aria-label="Open on YouTube">↗</button></div></div>
+<div class="section"><h2>Search YouTube</h2><small>Opens YouTube results</small></div>
+<form class="search" id="searchForm"><input id="query" placeholder="Search songs, podcasts, videos…" aria-label="Search YouTube"><button class="btn secondary" type="submit">Search</button></form>
+<div class="section"><h2>Favourites</h2><small id="count">0 saved</small></div>
+<div class="items" id="favorites"><div class="placeholder">Your saved videos will show up here.</div></div>
+<div class="notice"><b>Background playback note:</b> This version uses YouTube’s official embedded player. YouTube may restrict background playback on iPhone. A website cannot guarantee background audio, and Tubeyube does not extract YouTube audio.</div>
+<footer>Tubeyube · A simple YouTube listening companion</footer>
+</main>
+<script>
+(function(){
+"use strict";
+const byId=id=>document.getElementById(id);
+let current=null;
+function setStatus(message){byId("status").textContent=message;}
+function videoId(raw){
+  try{
+    const u=new URL(raw.trim());
+    const host=u.hostname.toLowerCase().replace(/^www\\./,"");
+    if(host==="youtu.be") return u.pathname.split("/").filter(Boolean)[0]||null;
+    if(host==="youtube.com"||host==="m.youtube.com"||host==="youtube-nocookie.com"){
+      if(u.pathname==="/watch") return u.searchParams.get("v");
+      const match=u.pathname.match(/^\\/(embed|shorts|live)\\/([^/?]+)/);
+      if(match)return match[2];
+    }
+  }catch(e){}
+  return null;
+}
+function loadVideo(raw,label){
+  const id=videoId(raw);
+  if(!id){setStatus("Please paste a valid YouTube video link.");return;}
+  current={id:id,url:"https://www.youtube.com/watch?v="+encodeURIComponent(id),title:label||"YouTube video"};
+  const frame=document.createElement("iframe");
+  frame.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(id)+"?playsinline=1&rel=0";
+  frame.title="YouTube video player";
+  frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+  frame.allowFullscreen=true;
+  byId("player").replaceChildren(frame);
+  byId("title").textContent=current.title;
+  setStatus("Video loaded - press play in the YouTube player.");
+  byId("url").value=current.url;
+  updateSaveButton();
+}
+function readFavs(){try{const x=JSON.parse(localStorage.getItem("tubeyube-favs")||"[]");return Array.isArray(x)?x:[]}catch(e){return []}}
+function writeFavs(items){try{localStorage.setItem("tubeyube-favs",JSON.stringify(items));renderFavs();}catch(e){setStatus("Browser storage is unavailable for favourites.");}}
+function updateSaveButton(){const saved=current&&readFavs().some(v=>v.id===current.id);byId("save").textContent=saved?"♥":"♡";}
+function renderFavs(){
+ const items=readFavs();byId("count").textContent=items.length+" saved";
+ const root=byId("favorites");root.replaceChildren();
+ if(!items.length){const empty=document.createElement("div");empty.className="placeholder";empty.textContent="Your saved videos will show up here.";root.append(empty);return;}
+ items.forEach(v=>{
+  const row=document.createElement("div");row.className="item";
+  const thumb=document.createElement("div");thumb.className="thumb";thumb.textContent="▶";
+  const details=document.createElement("div");details.className="details";
+  const name=document.createElement("b");name.textContent=v.title||"YouTube video";
+  const caption=document.createElement("small");caption.textContent="YouTube video";
+  details.append(name,caption);
+  const play=document.createElement("button");play.type="button";play.textContent="▶";play.setAttribute("aria-label","Play "+(v.title||"video"));play.addEventListener("click",()=>loadVideo(v.url,v.title));
+  const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove favourite");remove.addEventListener("click",()=>writeFavs(readFavs().filter(x=>x.id!==v.id)));
+  row.append(thumb,details,play,remove);root.append(row);
+ });
+}
+byId("urlForm").addEventListener("submit",event=>{event.preventDefault();loadVideo(byId("url").value);});
+byId("searchForm").addEventListener("submit",event=>{event.preventDefault();const q=byId("query").value.trim();if(!q)return;window.location.href="https://www.youtube.com/results?search_query="+encodeURIComponent(q);});
+byId("save").addEventListener("click",()=>{
+ if(!current){setStatus("Load a video first, then save it.");return;}
+ let items=readFavs();
+ items=items.some(v=>v.id===current.id)?items.filter(v=>v.id!==current.id):[current,...items];
+ writeFavs(items);updateSaveButton();
+});
+byId("yt").addEventListener("click",()=>{if(current)window.location.href=current.url;else setStatus("Load a video first.");});
+renderFavs();
+})();
+</script>
+</body></html>
